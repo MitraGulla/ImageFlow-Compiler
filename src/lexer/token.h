@@ -4,7 +4,7 @@
 typedef enum {
 
     /* Literals */
-    IDENTIFIER,
+    IDENTIFIER = 1,
     INT_CONSTANT,
     FLOAT_CONSTANT,
     STRING_LITERAL,

@@ -1,0 +1,103 @@
+
+// ---------------------------------------------------
+// 1. Data Types & Keywords
+// ---------------------------------------------------
+Image input_img;
+Pixel px;
+Kernel filter_k;
+Int width;
+Float threshold_val;
+Bool is_processed;
+String file_path;
+Void empty;
+Array kernel_weights;
+
+func process_pipeline() -> Void {
+    return;
+}
+
+if (width > 0) {
+    width = width - 1;
+} else {
+    width = 0;
+}
+
+for (Int i = 0; i < 10; i = i + 1) {
+    if (i == 5) {
+        continue;
+    }
+    if (i == 8) {
+        break;
+    }
+}
+
+while (is_processed == false) {
+    is_processed = true;
+}
+
+// ---------------------------------------------------
+// 2. Literals and Constants
+// ---------------------------------------------------
+Int zero = 0;
+Int positive_num = 1024;
+Float pi = 3.14159;
+Float factor = 0.75;
+Bool flag_t = true;
+Bool flag_f = false;
+String simple_str = "hello imageflow";
+String path_str = "images/input_lena.png";
+String escaped_str = "string with \"quotes\" and \\ backslash";
+
+// ---------------------------------------------------
+// 3. Operators & Delimiters
+// ---------------------------------------------------
+Int a = 10;
+Int b = 20;
+Int c = a + b - 5 * 2 / 1 % 3;
+
+Bool cond1 = (a <= b) && (b >= a);
+Bool cond2 = (a < b) || (b > a);
+Bool cond3 = (a == b) != (a != b);
+Bool not_cond = !cond1;
+
+// Arrow and Brackets
+func map_pixel(Pixel p) -> Pixel {
+    return p;
+}
+
+Int[3] dims = [100, 200, 3];
+{
+    Int scoped_var = 42;
+}
+
+// ---------------------------------------------------
+// 4. Image Domain Operations & Constants
+// ---------------------------------------------------
+Image src = load("input.jpg");
+Image cropped = crop(src, 10, 10, 200, 200);
+Image reg = region(src, 0, 0, 50, 50);
+Image resized_img = resize(src, 800, 600);
+Image rotated_img = rotate(src, 90.0);
+Image flipped_h = flip(src, HORIZONTAL);
+Image flipped_v = flip(src, VERTICAL);
+Image flipped_b = flip(src, BOTH);
+
+Image gray = grayscale(src);
+Image b1 = blur(src, 3);
+Image b2 = gaussian_blur(src, 1.5);
+Image sharp = sharpen(src, 0.8);
+Image med = median_filter(src, 5);
+
+Image edge_sob = sobel(src, BOTH);
+Image edge_prew = prewitt(src, X);
+Image edge_lap = laplacian(src, Y);
+
+Image thresh = threshold(gray, 128);
+Image conv = convolve(src, filter_k, EDGE);
+Image conv_zero = convolve(src, filter_k, ZERO);
+Image conv_reflect = convolve(src, filter_k, REFLECT);
+
+Pixel clamped_pixel = clamp(px, 0, 255);
+Image mapped_img = map(src, map_pixel);
+
+save(thresh, "output/result.png");

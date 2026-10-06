@@ -16,13 +16,13 @@ int main(int argc, char *argv[])
     yyin = fopen(argv[1], "r");
     if (yyin == NULL)
     {
-        printf("Error in Opening File\n");
+        printf("Error in Opening File 1\n");
         return 1;
     }
     FILE *out = fopen(argv[2], "w");
     if (out == NULL)
     {
-        printf("Error in Opening File\n");
+        printf("Error in Opening File 2\n");
         fclose(yyin);
         return 1;
     }
@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
 
     while ((token = yylex()) != 0)
     {
-        fprintf(out, "TOKEN: %s  LEXEME: %s\n", token_name(token), yytext);
+        fprintf(out, "TOKEN: %-20s  LEXEME: %s\n", token_name(token), yytext);
     }
     fclose(yyin);
     fclose(out);

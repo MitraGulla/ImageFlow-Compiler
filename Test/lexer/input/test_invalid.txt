@@ -1,0 +1,7 @@
+// Test file for invalid tokens and lexer error reporting
+
+// Invalid characters
+@ # $ ^ ~ ` ?
+
+// Unterminated string literal
+"this string is not terminated
