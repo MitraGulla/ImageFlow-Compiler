@@ -65,7 +65,18 @@ BOOLEAN     true|false
 "convolve"          {update_position(); return CONVOLVE;}
 "clamp"             {update_position(); return CLAMP;}
 "map"               {update_position(); return MAP;}
-"kernel_func"       {update_position(); return KERNEL_FUNC;}
+
+
+"HORIZONTAL"        {update_position(); return HORIZONTAL_DIR;}
+"VERTICAL"          {update_position(); return VERTICAL_DIR;}
+"X"                 {update_position(); return X_DIR;}
+"Y"                 {update_position(); return Y_DIR;}
+"BOTH"              {update_position(); return BOTH_DIR;}
+
+"EDGE"              {update_position(); return EDGE;}
+"ZERO"              {update_position(); return ZERO;}
+"REFLECT"           {update_position(); return REFLECT;}
+
 
 {BOOLEAN}  {update_position(); return (strcmp(yytext,"true")==0)?TRUE:FALSE;}
 {FLOAT}    {update_position(); return FLOAT_CONSTANT;}

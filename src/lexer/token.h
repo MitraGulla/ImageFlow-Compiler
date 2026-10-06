@@ -54,7 +54,7 @@ typedef enum {
     CONVOLVE,
     CLAMP,
     MAP,
-    KERNEL_FUNC,
+
 
     /* Directions */
     HORIZONTAL_DIR,
@@ -64,6 +64,7 @@ typedef enum {
     BOTH_DIR,
 
     /* Padding modes */
+    EDGE,
     ZERO,
     REFLECT,
 
@@ -196,8 +197,8 @@ static const char *token_name(int token)
         return "CLAMP";
     case MAP:
         return "MAP";
-    case KERNEL_FUNC:
-        return "KERNEL_FUNC";
+    
+
 
     case HORIZONTAL_DIR:
         return "HORIZONTAL_DIR";
@@ -209,6 +210,9 @@ static const char *token_name(int token)
         return "Y_DIR";
     case BOTH_DIR:
         return "BOTH_DIR";
+
+    case EDGE:
+        return "EDGE";
 
     case ZERO:
         return "ZERO";
