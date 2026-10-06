@@ -26,25 +26,25 @@ STRING      \"([^\"\\]|\\.)*\"
 BOOLEAN     true|false
 
 
+%%
+"Image"     {update_position(); return IMAGE_TYPE;}
+"Pixel"     {update_position(); return PIXEL_TYPE;}
+"Kernel"    {update_position(); return KERNEL_TYPE;}
+"Int"       {update_position(); return INT_TYPE;}
+"Float"     {update_position(); return FLOAT_TYPE;}
+"Bool"      {update_position(); return BOOL_TYPE;}
+"String"    {update_position(); return STRING_TYPE;}
+"Void"      {update_position(); return VOID;}
+"Array"     {update_position(); return ARRAY;}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+"func"      {update_position(); return FUNC;}
+"return"    {update_position(); return RETURN;}
+"if"        {update_position(); return IF;}
+"else"      {update_position(); return ELSE;}
+"for"       {update_position(); return FOR;}
+"while"     {update_position(); return WHILE;}
+"break"     {update_position(); return BREAK;}
+"continue"  {update_position(); return CONTINUE;}
 
 
 
@@ -74,24 +74,24 @@ BOOLEAN     true|false
 {STRING}   {update_position(); return STRING_LITERAL;}
 {ID}       {update_position(); return IDENTIFIER;}
 
+"<="        {update_position(); return LE;}
+">="        {update_position(); return GE;}
+"=="        {update_position(); return EQ;}
+"!="        {update_position(); return NE;}
+"&&"        {update_position(); return AND;}
+"||"        {update_position(); return OR;}
+"->"        {update_position(); return ARROW;}
 
+"="         {update_position(); return ASSIGN;}
+"+"         {update_position(); return PLUS;}
+"-"         {update_position(); return MINUS;}
+"*"         {update_position(); return MUL;}
+"/"         {update_position(); return DIV;}
+"%"         {update_position(); return MOD;}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+"<"         {update_position(); return LT;}
+">"         {update_position(); return GT;}
+"!"         {update_position(); return NOT;}
 
 
 
