@@ -46,26 +46,26 @@ BOOLEAN     true|false
 "break"     {update_position(); return BREAK;}
 "continue"  {update_position(); return CONTINUE;}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+"load"              {update_position(); return LOAD;}
+"save"              {update_position(); return SAVE;}
+"crop"              {update_position(); return CROP;}
+"region"            {update_position(); return REGION;}
+"resize"            {update_position(); return RESIZE;}
+"rotate"            {update_position(); return ROTATE;}
+"flip"              {update_position(); return FLIP;}
+"grayscale"         {update_position(); return GRAYSCALE;}
+"blur"              {update_position(); return BLUR;}
+"gaussian_blur"     {update_position(); return GAUSSIAN_BLUR;}
+"sharpen"           {update_position(); return SHARPEN;}
+"median_filter"     {update_position(); return MEDIAN_FILTER;}
+"sobel"             {update_position(); return SOBEL;}
+"prewitt"           {update_position(); return PREWITT;}
+"laplacian"         {update_position(); return LAPLACIAN;}
+"threshold"         {update_position(); return THRESHOLD;}
+"convolve"          {update_position(); return CONVOLVE;}
+"clamp"             {update_position(); return CLAMP;}
+"map"               {update_position(); return MAP;}
+"kernel_func"       {update_position(); return KERNEL_FUNC;}
 
 {BOOLEAN}  {update_position(); return (strcmp(yytext,"true")==0)?TRUE:FALSE;}
 {FLOAT}    {update_position(); return FLOAT_CONSTANT;}
