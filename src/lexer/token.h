@@ -104,5 +104,174 @@ typedef enum {
     SEMICOLON
 
 } TokenType;
+static const char *token_name(int token)
+{
+    switch (token)
+    {
+    case IDENTIFIER:
+        return "IDENTIFIER";
+    case INT_CONSTANT:
+        return "INT_CONSTANT";
+    case FLOAT_CONSTANT:
+        return "FLOAT_CONSTANT";
+    case STRING_LITERAL:
+        return "STRING_LITERAL";
+
+    case FUNC:
+        return "FUNC";
+    case RETURN:
+        return "RETURN";
+    case IF:
+        return "IF";
+    case ELSE:
+        return "ELSE";
+    case FOR:
+        return "FOR";
+    case WHILE:
+        return "WHILE";
+    case BREAK:
+        return "BREAK";
+    case CONTINUE:
+        return "CONTINUE";
+
+    case IMAGE_TYPE:
+        return "IMAGE_TYPE";
+    case PIXEL_TYPE:
+        return "PIXEL_TYPE";
+    case KERNEL_TYPE:
+        return "KERNEL_TYPE";
+    case INT_TYPE:
+        return "INT_TYPE";
+    case FLOAT_TYPE:
+        return "FLOAT_TYPE";
+    case BOOL_TYPE:
+        return "BOOL_TYPE";
+    case STRING_TYPE:
+        return "STRING_TYPE";
+    case VOID:
+        return "VOID";
+    case ARRAY:
+        return "ARRAY";
+
+    case TRUE:
+        return "TRUE";
+    case FALSE:
+        return "FALSE";
+
+    case LOAD:
+        return "LOAD";
+    case SAVE:
+        return "SAVE";
+    case CROP:
+        return "CROP";
+    case REGION:
+        return "REGION";
+    case RESIZE:
+        return "RESIZE";
+    case ROTATE:
+        return "ROTATE";
+    case FLIP:
+        return "FLIP";
+    case GRAYSCALE:
+        return "GRAYSCALE";
+    case BLUR:
+        return "BLUR";
+    case GAUSSIAN_BLUR:
+        return "GAUSSIAN_BLUR";
+    case SHARPEN:
+        return "SHARPEN";
+    case MEDIAN_FILTER:
+        return "MEDIAN_FILTER";
+    case SOBEL:
+        return "SOBEL";
+    case PREWITT:
+        return "PREWITT";
+    case LAPLACIAN:
+        return "LAPLACIAN";
+    case THRESHOLD:
+        return "THRESHOLD";
+    case CONVOLVE:
+        return "CONVOLVE";
+    case CLAMP:
+        return "CLAMP";
+    case MAP:
+        return "MAP";
+    case KERNEL_FUNC:
+        return "KERNEL_FUNC";
+
+    case HORIZONTAL_DIR:
+        return "HORIZONTAL_DIR";
+    case VERTICAL_DIR:
+        return "VERTICAL_DIR";
+    case X_DIR:
+        return "X_DIR";
+    case Y_DIR:
+        return "Y_DIR";
+    case BOTH_DIR:
+        return "BOTH_DIR";
+
+    case ZERO:
+        return "ZERO";
+    case REFLECT:
+        return "REFLECT";
+
+    case PLUS:
+        return "PLUS";
+    case MINUS:
+        return "MINUS";
+    case MUL:
+        return "MUL";
+    case DIV:
+        return "DIV";
+    case MOD:
+        return "MOD";
+    case ASSIGN:
+        return "ASSIGN";
+
+    case LT:
+        return "LT";
+    case GT:
+        return "GT";
+    case LE:
+        return "LE";
+    case GE:
+        return "GE";
+    case EQ:
+        return "EQ";
+    case NE:
+        return "NE";
+
+    case AND:
+        return "AND";
+    case OR:
+        return "OR";
+    case NOT:
+        return "NOT";
+
+    case ARROW:
+        return "ARROW";
+
+    case LPAREN:
+        return "LPAREN";
+    case RPAREN:
+        return "RPAREN";
+    case LBRACE:
+        return "LBRACE";
+    case RBRACE:
+        return "RBRACE";
+    case LBRACKET:
+        return "LBRACKET";
+    case RBRACKET:
+        return "RBRACKET";
+
+    case COMMA:
+        return "COMMA";
+    case SEMICOLON:
+        return "SEMICOLON";
+
+    default:
+        return "UNKNOWN";
+    }
+}
 
 #endif
