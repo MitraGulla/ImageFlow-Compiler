@@ -1,0 +1,23 @@
+// All Types
+Image Pixel Kernel Int Float Bool String Void Array
+
+// All Keywords
+func return if else for while break continue
+
+// Booleans
+true false
+
+// Image Operations
+load save crop region resize rotate flip grayscale blur gaussian_blur sharpen median_filter sobel prewitt laplacian threshold convolve clamp map
+
+// Directions
+HORIZONTAL VERTICAL X Y BOTH
+
+// Padding Modes
+EDGE ZERO REFLECT
+
+// Literals
+my_variable_123 0 12345 3.14159 0.0 "test string" "escaped \"string\""
+
+// Operators & Delimiters
+<= >= == != && || -> = + - * / % < > ! ( ) { } [ ] , ;

@@ -1,0 +1,58 @@
+// ==========================================
+// Test File: Edge Cases & Boundaries
+// ==========================================
+
+// 1. Padding Mode & Direction Constant Enums
+EDGE
+ZERO
+REFLECT
+HORIZONTAL
+VERTICAL
+X
+Y
+BOTH
+
+// 2. Comments Edge Cases
+//
+//// Multiple slashes
+// Comment with code: Int x = 10;
+Int a = 5; // inline comment at the end of line
+// Special characters inside comment: @ # $ % ^ & * ( ) _ + - =
+
+// 3. Dense tokens without spaces (Lexer boundary disambiguation)
+a+b-c*d/e%f;
+x<=y>=z==w!=v&&t||u!s;
+p->q;
+(a)+(b);
+[1,2,3];
+{x=0;}
+
+// 4. Identifiers Edge Cases
+_
+_a
+_1
+a1
+very_long_identifier_name_with_many_underscores_and_digits_123456789
+CamelCase
+ALLCAPS_WITH_DIGITS_99
+
+// 5. Numbers Edge Cases
+0
+00
+007
+0.0
+0.0001
+1234567890.987654321
+
+// 6. Strings Edge Cases
+""
+" "
+"   tabs and spaces   "
+"escaped quote: \""
+"escaped backslash: \\"
+"escaped newline syntax: \n and tab: \t"
+"mixed: \"Hello, World!\" // this is not a comment inside string"
+
+// 7. Semicolons and Commas in Sequence
+;;;
+,,,

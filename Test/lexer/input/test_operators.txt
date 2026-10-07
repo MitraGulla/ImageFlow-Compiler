@@ -1,0 +1,44 @@
+
+// ==========================================
+// Test File: Operators & Delimiters Only
+// ==========================================
+
+// Arithmetic Operators
++
+-
+*
+/
+%
+
+// Assignment Operator
+=
+
+// Relational & Comparison Operators
+<
+>
+<=
+>=
+==
+!=
+
+// Logical Operators
+&&
+||
+!
+
+// Arrow Operator
+->
+
+// Parentheses, Braces, Brackets
+( )
+{ }
+[ ]
+
+// Punctuation
+,
+;
+
+// Mixed Expressions
+a = (b + c) * (d - e) / (f % g);
+res = !(x <= y) && (z >= w) || (p == q) != (r > s);
+param -> return_val;

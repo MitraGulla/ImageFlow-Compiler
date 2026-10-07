@@ -1,0 +1,46 @@
+
+// ==========================================
+// Test File: Literals & Constants Only
+// ==========================================
+
+// Identifiers
+x
+y
+width
+height
+pixel_val
+_hidden_var
+img1
+kernel3x3
+alpha_beta_gamma
+IMAGE_COUNT
+
+// Integer Constants
+0
+1
+42
+100
+255
+1024
+999999
+
+// Float Constants
+0.0
+0.5
+1.0
+3.14159
+255.0
+100.001
+
+// Boolean Constants
+true
+false
+
+// String Literals
+""
+"hello"
+"hello world"
+"path/to/image.png"
+"string with escaped quote: \"hello\""
+"string with backslash: \\"
+"12345 special symbols !@#$"

@@ -1,0 +1,44 @@
+// ==========================================
+// Test File: Image Built-in Operations Only
+// ==========================================
+
+load
+save
+crop
+region
+resize
+rotate
+flip
+grayscale
+blur
+gaussian_blur
+sharpen
+median_filter
+sobel
+prewitt
+laplacian
+threshold
+convolve
+clamp
+map
+
+// Operation Usage Examples
+load("input.png");
+save(img, "output.png");
+crop(img, 0, 0, 100, 100);
+region(img, 10, 10, 50, 50);
+resize(img, 640, 480);
+rotate(img, 45.0);
+flip(img, HORIZONTAL);
+grayscale(img);
+blur(img, 5);
+gaussian_blur(img, 2.0);
+sharpen(img, 1.2);
+median_filter(img, 3);
+sobel(img, BOTH);
+prewitt(img, X);
+laplacian(img, Y);
+threshold(img, 127);
+convolve(img, k, REFLECT);
+clamp(px, 0, 255);
+map(img, transform_func);

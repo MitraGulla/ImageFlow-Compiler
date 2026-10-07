@@ -1,0 +1,14 @@
+# Build artifacts & compiled binaries
+build/
+bin/
+*.o
+*.exe
+*_driver
+
+
+# Python cache (if any)
+__pycache__/
+*.pyc
+
+# Optional: Only uncomment if you do NOT want to commit run_tests.py to git
+run_tests.py

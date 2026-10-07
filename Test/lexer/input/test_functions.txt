@@ -1,0 +1,43 @@
+// ==========================================
+// Test File: Functions Only
+// ==========================================
+
+// Function with Void return and no parameters
+func init_pipeline() -> Void {
+    return;
+}
+
+// Function with single parameter and return value
+func get_width(Image img) -> Int {
+    return 100;
+}
+
+// Function with multiple parameters
+func blend(Image img1, Image img2, Float alpha) -> Image {
+    return img1;
+}
+
+// Function with Pixel transformations
+func invert_pixel(Pixel p) -> Pixel {
+    return p;
+}
+
+// Function with Array parameter
+func set_kernel(Array weights, Int size) -> Kernel {
+    return filter;
+}
+
+// Function with boolean condition and multiple returns
+func check_dimension(Int w, Int h) -> Bool {
+    if (w > h) {
+        return true;
+    } else {
+        return false;
+    }
+}
+
+// Function invocation / calls
+init_pipeline();
+Int w = get_width(source_img);
+Image result = blend(src, target, 0.5);
+Pixel px = invert_pixel(current_pixel);
