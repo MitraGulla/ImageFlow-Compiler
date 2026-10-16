@@ -338,4 +338,355 @@ void ast_free(AstNode *node) {
     }
     free(node);
 }
+// String representations
+const char *ast_type_kind_to_string(TypeKind kind) {
+    switch (kind) {
+        case TYPE_IMAGE: return "Image";
+        case TYPE_PIXEL: return "Pixel";
+        case TYPE_KERNEL: return "Kernel";
+        case TYPE_INT: return "Int";
+        case TYPE_FLOAT: return "Float";
+        case TYPE_BOOL: return "Bool";
+        case TYPE_STRING: return "String";
+        case TYPE_VOID: return "Void";
+        case TYPE_ARRAY: return "Array";
+        default: return "UnknownType";
+    }
+}
 
+const char *ast_binary_op_to_string(BinaryOp op) {
+    switch (op) {
+        case BINOP_ADD: return "+";
+        case BINOP_SUB: return "-";
+        case BINOP_MUL: return "*";
+        case BINOP_DIV: return "/";
+        case BINOP_MOD: return "%";
+        case BINOP_EQ: return "==";
+        case BINOP_NE: return "!=";
+        case BINOP_LT: return "<";
+        case BINOP_LE: return "<=";
+        case BINOP_GT: return ">";
+        case BINOP_GE: return ">=";
+        case BINOP_AND: return "&&";
+        case BINOP_OR: return "||";
+        default: return "UnknownOp";
+    }
+}
+
+const char *ast_unary_op_to_string(UnaryOp op) {
+    switch (op) {
+        case UNOP_NEG: return "-";
+        case UNOP_NOT: return "!";
+        default: return "UnknownUnaryOp";
+    }
+}
+
+const char *ast_direction_to_string(DirectionConst dir) {
+    switch (dir) {
+        case DIR_HORIZONTAL: return "HORIZONTAL";
+        case DIR_VERTICAL: return "VERTICAL";
+        case DIR_X: return "X";
+        case DIR_Y: return "Y";
+        case DIR_BOTH: return "BOTH";
+        default: return "UnknownDir";
+    }
+}
+
+const char *ast_boundary_to_string(BoundaryMode mode) {
+    switch (mode) {
+        case BOUNDARY_EDGE: return "EDGE";
+        case BOUNDARY_ZERO: return "ZERO";
+        case BOUNDARY_REFLECT: return "REFLECT";
+        default: return "UnknownBoundary";
+    }
+}
+
+const char *ast_call_kind_to_string(CallKind kind) {
+    switch (kind) {
+        case CALL_CUSTOM: return "CustomFunction";
+        case CALL_LOAD: return "load";
+        case CALL_SAVE: return "save";
+        case CALL_CROP: return "crop";
+        case CALL_REGION: return "region";
+        case CALL_RESIZE: return "resize";
+        case CALL_ROTATE: return "rotate";
+        case CALL_FLIP: return "flip";
+        case CALL_GRAYSCALE: return "grayscale";
+        case CALL_BLUR: return "blur";
+        case CALL_GAUSSIAN_BLUR: return "gaussian_blur";
+        case CALL_SHARPEN: return "sharpen";
+        case CALL_MEDIAN_FILTER: return "median_filter";
+        case CALL_SOBEL: return "sobel";
+        case CALL_PREWITT: return "prewitt";
+        case CALL_LAPLACIAN: return "laplacian";
+        case CALL_THRESHOLD: return "threshold";
+        case CALL_CONVOLVE: return "convolve";
+        case CALL_CLAMP: return "clamp";
+        case CALL_MAP: return "map";
+        default: return "UnknownCallKind";
+    }
+}
+
+// AST Printing
+static void print_indent(int indent) {
+    for (int i = 0; i < indent; i++) {
+        printf("  ");
+    }
+}
+
+void ast_print(const AstNode *node, int indent) {
+    if (!node) {
+        print_indent(indent);
+        printf("<null>\n");
+        return;
+    }
+
+    print_indent(indent);
+    switch (node->kind) {
+        case AST_PROGRAM: {
+            printf("Program (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            for (AstNodeList *l = node->as.program.functions; l; l = l->next) {
+                ast_print(l->node, indent + 1);
+            }
+            break;
+        }
+        case AST_FUNCTION_DECL: {
+            printf("FunctionDecl '%s' (line %d, col %d):\n", 
+                   node->as.function_decl.name, node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("ReturnType:\n");
+            ast_print(node->as.function_decl.return_type, indent + 2);
+            print_indent(indent + 1);
+            printf("Parameters:\n");
+            if (!node->as.function_decl.params) {
+                print_indent(indent + 2);
+                printf("<none>\n");
+            } else {
+                for (AstNodeList *l = node->as.function_decl.params; l; l = l->next) {
+                    ast_print(l->node, indent + 2);
+                }
+            }
+            print_indent(indent + 1);
+            printf("Body:\n");
+            ast_print(node->as.function_decl.body, indent + 2);
+            break;
+        }
+        case AST_PARAM: {
+            printf("Param '%s':\n", node->as.param.name);
+            ast_print(node->as.param.type, indent + 1);
+            break;
+        }
+        case AST_TYPE: {
+            if (node->as.type.kind == TYPE_ARRAY) {
+                printf("Type: Array<\n");
+                ast_print(node->as.type.element_type, indent + 1);
+                print_indent(indent);
+                printf(">\n");
+            } else {
+                printf("Type: %s\n", ast_type_kind_to_string(node->as.type.kind));
+            }
+            break;
+        }
+        case AST_BLOCK: {
+            printf("Block (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            if (!node->as.block.stmts) {
+                print_indent(indent + 1);
+                printf("<empty>\n");
+            } else {
+                for (AstNodeList *l = node->as.block.stmts; l; l = l->next) {
+                    ast_print(l->node, indent + 1);
+                }
+            }
+            break;
+        }
+        case AST_VAR_DECL: {
+            printf("VarDecl '%s' (line %d, col %d):\n", 
+                   node->as.var_decl.name, node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Type:\n");
+            ast_print(node->as.var_decl.type, indent + 2);
+            if (node->as.var_decl.init_expr) {
+                print_indent(indent + 1);
+                printf("Init:\n");
+                ast_print(node->as.var_decl.init_expr, indent + 2);
+            }
+            break;
+        }
+        case AST_ASSIGN: {
+            printf("Assign (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Target:\n");
+            ast_print(node->as.assign.target, indent + 2);
+            print_indent(indent + 1);
+            printf("Value:\n");
+            ast_print(node->as.assign.value, indent + 2);
+            break;
+        }
+        case AST_EXPR_STMT: {
+            printf("ExprStmt (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            ast_print(node->as.expr_stmt.expr, indent + 1);
+            break;
+        }
+        case AST_IF: {
+            printf("If (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Condition:\n");
+            ast_print(node->as.if_stmt.cond, indent + 2);
+            print_indent(indent + 1);
+            printf("Then:\n");
+            ast_print(node->as.if_stmt.then_block, indent + 2);
+            if (node->as.if_stmt.else_block) {
+                print_indent(indent + 1);
+                printf("Else:\n");
+                ast_print(node->as.if_stmt.else_block, indent + 2);
+            }
+            break;
+        }
+        case AST_FOR: {
+            printf("For (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Init:\n");
+            ast_print(node->as.for_stmt.init, indent + 2);
+            print_indent(indent + 1);
+            printf("Condition:\n");
+            ast_print(node->as.for_stmt.cond, indent + 2);
+            print_indent(indent + 1);
+            printf("Update:\n");
+            ast_print(node->as.for_stmt.update, indent + 2);
+            print_indent(indent + 1);
+            printf("Body:\n");
+            ast_print(node->as.for_stmt.body, indent + 2);
+            break;
+        }
+        case AST_WHILE: {
+            printf("While (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Condition:\n");
+            ast_print(node->as.while_stmt.cond, indent + 2);
+            print_indent(indent + 1);
+            printf("Body:\n");
+            ast_print(node->as.while_stmt.body, indent + 2);
+            break;
+        }
+        case AST_RETURN: {
+            printf("Return (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            if (node->as.return_stmt.expr) {
+                ast_print(node->as.return_stmt.expr, indent + 1);
+            } else {
+                print_indent(indent + 1);
+                printf("<void>\n");
+            }
+            break;
+        }
+        case AST_BREAK: {
+            printf("Break (line %d, col %d)\n", node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_CONTINUE: {
+            printf("Continue (line %d, col %d)\n", node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_LVALUE_ID: {
+            printf("LValueId '%s' (line %d, col %d)\n", 
+                   node->as.lvalue_id.name, node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_INDEX: {
+            printf("Index (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Base:\n");
+            ast_print(node->as.index.base, indent + 2);
+            print_indent(indent + 1);
+            printf("Index:\n");
+            ast_print(node->as.index.index, indent + 2);
+            break;
+        }
+        case AST_CALL: {
+            if (node->as.call.kind == CALL_CUSTOM) {
+                printf("Call '%s' (line %d, col %d):\n", 
+                       node->as.call.name, node->loc.first_line, node->loc.first_column);
+            } else {
+                printf("Call Builtin '%s' (line %d, col %d):\n", 
+                       ast_call_kind_to_string(node->as.call.kind), node->loc.first_line, node->loc.first_column);
+            }
+            print_indent(indent + 1);
+            printf("Arguments:\n");
+            if (!node->as.call.args) {
+                print_indent(indent + 2);
+                printf("<none>\n");
+            } else {
+                for (AstNodeList *l = node->as.call.args; l; l = l->next) {
+                    ast_print(l->node, indent + 2);
+                }
+            }
+            break;
+        }
+        case AST_BINARY_EXPR: {
+            printf("BinaryExpr '%s' (line %d, col %d):\n", 
+                   ast_binary_op_to_string(node->as.binary_expr.op), node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Left:\n");
+            ast_print(node->as.binary_expr.left, indent + 2);
+            print_indent(indent + 1);
+            printf("Right:\n");
+            ast_print(node->as.binary_expr.right, indent + 2);
+            break;
+        }
+        case AST_UNARY_EXPR: {
+            printf("UnaryExpr '%s' (line %d, col %d):\n", 
+                   ast_unary_op_to_string(node->as.unary_expr.op), node->loc.first_line, node->loc.first_column);
+            ast_print(node->as.unary_expr.operand, indent + 1);
+            break;
+        }
+        case AST_LITERAL_INT: {
+            printf("LiteralInt: %d (line %d, col %d)\n", 
+                   node->as.literal_int.value, node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_LITERAL_FLOAT: {
+            printf("LiteralFloat: %f (line %d, col %d)\n", 
+                   node->as.literal_float.value, node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_LITERAL_STRING: {
+            printf("LiteralString: %s (line %d, col %d)\n", 
+                   node->as.literal_string.value, node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_LITERAL_BOOL: {
+            printf("LiteralBool: %s (line %d, col %d)\n", 
+                   node->as.literal_bool.value ? "true" : "false", node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_ARRAY: {
+            printf("Array (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            if (!node->as.array.elements) {
+                print_indent(indent + 1);
+                printf("<empty>\n");
+            } else {
+                for (AstNodeList *l = node->as.array.elements; l; l = l->next) {
+                    ast_print(l->node, indent + 1);
+                }
+            }
+            break;
+        }
+        case AST_KERNEL_CONSTRUCTOR: {
+            printf("KernelConstructor (line %d, col %d):\n", 
+                   node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("Matrix:\n");
+            ast_print(node->as.kernel_constructor.matrix, indent + 2);
+            break;
+        }
+        case AST_DIRECTION: {
+            printf("Direction: %s (line %d, col %d)\n", 
+                   ast_direction_to_string(node->as.direction.direction), node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_BOUNDARY: {
+            printf("Boundary: %s (line %d, col %d)\n", 
+                   ast_boundary_to_string(node->as.boundary.mode), node->loc.first_line, node->loc.first_column);
+            break;
+        }
+    }
+}

@@ -327,5 +327,17 @@ AstNode *ast_create_boundary(BoundaryMode mode, SourceLoc loc);
 
 
 void ast_free(AstNode *node);
+void ast_print(const AstNode *node, int indent);
 
+const char *ast_type_kind_to_string(TypeKind kind);
+const char *ast_binary_op_to_string(BinaryOp op);
+const char *ast_unary_op_to_string(UnaryOp op);
+const char *ast_direction_to_string(DirectionConst dir);
+const char *ast_boundary_to_string(BoundaryMode mode);
+const char *ast_call_kind_to_string(CallKind kind);
+
+
+extern int syntax_error_count;
+extern int lexical_error_count;
+void lexer_reset(void);
 #endif
