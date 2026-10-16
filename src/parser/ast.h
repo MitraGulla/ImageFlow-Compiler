@@ -322,4 +322,7 @@ AstNode *ast_create_kernel_constructor(AstNode *matrix, SourceLoc loc);
 AstNode *ast_create_direction(DirectionConst direction, SourceLoc loc);
 AstNode *ast_create_boundary(BoundaryMode mode, SourceLoc loc);
 
+
+void ast_free(AstNode *node);
+
 #endif
