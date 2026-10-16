@@ -240,3 +240,101 @@ AstNode *ast_create_boundary(BoundaryMode mode, SourceLoc loc) {
     node->as.boundary.mode = mode;
     return node;
 }
+
+// Recursive Destructor
+void ast_free(AstNode *node) {
+    if (!node) return;
+    switch (node->kind) {
+        case AST_PROGRAM:
+            ast_node_list_free(node->as.program.functions);
+            break;
+        case AST_FUNCTION_DECL:
+            free(node->as.function_decl.name);
+            ast_node_list_free(node->as.function_decl.params);
+            ast_free(node->as.function_decl.return_type);
+            ast_free(node->as.function_decl.body);
+            break;
+        case AST_PARAM:
+            free(node->as.param.name);
+            ast_free(node->as.param.type);
+            break;
+        case AST_TYPE:
+            if (node->as.type.element_type) {
+                ast_free(node->as.type.element_type);
+            }
+            break;
+        case AST_BLOCK:
+            ast_node_list_free(node->as.block.stmts);
+            break;
+        case AST_VAR_DECL:
+            free(node->as.var_decl.name);
+            ast_free(node->as.var_decl.type);
+            ast_free(node->as.var_decl.init_expr);
+            break;
+        case AST_ASSIGN:
+            ast_free(node->as.assign.target);
+            ast_free(node->as.assign.value);
+            break;
+        case AST_EXPR_STMT:
+            ast_free(node->as.expr_stmt.expr);
+            break;
+        case AST_IF:
+            ast_free(node->as.if_stmt.cond);
+            ast_free(node->as.if_stmt.then_block);
+            ast_free(node->as.if_stmt.else_block);
+            break;
+        case AST_FOR:
+            ast_free(node->as.for_stmt.init);
+            ast_free(node->as.for_stmt.cond);
+            ast_free(node->as.for_stmt.update);
+            ast_free(node->as.for_stmt.body);
+            break;
+        case AST_WHILE:
+            ast_free(node->as.while_stmt.cond);
+            ast_free(node->as.while_stmt.body);
+            break;
+        case AST_RETURN:
+            ast_free(node->as.return_stmt.expr);
+            break;
+        case AST_BREAK:
+        case AST_CONTINUE:
+            break;
+        case AST_LVALUE_ID:
+            free(node->as.lvalue_id.name);
+            break;
+        case AST_INDEX:
+            ast_free(node->as.index.base);
+            ast_free(node->as.index.index);
+            break;
+        case AST_CALL:
+            if (node->as.call.name) {
+                free(node->as.call.name);
+            }
+            ast_node_list_free(node->as.call.args);
+            break;
+        case AST_BINARY_EXPR:
+            ast_free(node->as.binary_expr.left);
+            ast_free(node->as.binary_expr.right);
+            break;
+        case AST_UNARY_EXPR:
+            ast_free(node->as.unary_expr.operand);
+            break;
+        case AST_LITERAL_STRING:
+            free(node->as.literal_string.value);
+            break;
+        case AST_LITERAL_INT:
+        case AST_LITERAL_FLOAT:
+        case AST_LITERAL_BOOL:
+            break;
+        case AST_ARRAY:
+            ast_node_list_free(node->as.array.elements);
+            break;
+        case AST_KERNEL_CONSTRUCTOR:
+            ast_free(node->as.kernel_constructor.matrix);
+            break;
+        case AST_DIRECTION:
+        case AST_BOUNDARY:
+            break;
+    }
+    free(node);
+}
