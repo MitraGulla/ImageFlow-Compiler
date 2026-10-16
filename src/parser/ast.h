@@ -5,8 +5,11 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
-// source location Information
-typedef struct SourceLoc {
+extern int syntax_error_count;
+extern int lexical_error_count;
+    // source location Information
+    typedef struct SourceLoc
+{
     int first_line;
     int first_column;
     int last_line;
