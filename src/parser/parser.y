@@ -7,6 +7,8 @@
 
 extern int yylex(void);
 extern void yyerror(const char *s);
+FILE* tokens_out;
+FILE* parsed_out;
 
 int syntax_error_count = 0;
 #define MAX_SYNTAX_ERRORS 20
