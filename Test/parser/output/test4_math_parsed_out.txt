@@ -1,0 +1,103 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'calculate_metrics' (line 2, col 1):
+    ReturnType:
+      Type: Bool
+    Parameters:
+      Param 'a':
+        Type: Int
+      Param 'b':
+        Type: Int
+      Param 'c':
+        Type: Int
+    Body:
+      Block (line 2, col 53):
+        VarDecl 'math_check' (line 4, col 5):
+          Type:
+            Type: Int
+          Init:
+            BinaryExpr '-' (line 4, col 22):
+              Left:
+                BinaryExpr '+' (line 4, col 22):
+                  Left:
+                    LValueId 'a' (line 4, col 22)
+                  Right:
+                    BinaryExpr '*' (line 4, col 26):
+                      Left:
+                        LValueId 'b' (line 4, col 26)
+                      Right:
+                        LValueId 'c' (line 4, col 30)
+              Right:
+                BinaryExpr '%' (line 4, col 34):
+                  Left:
+                    LValueId 'a' (line 4, col 34)
+                  Right:
+                    LValueId 'b' (line 4, col 38)
+        VarDecl 'unary_math' (line 7, col 5):
+          Type:
+            Type: Int
+          Init:
+            BinaryExpr '*' (line 7, col 22):
+              Left:
+                UnaryExpr '-' (line 7, col 22):
+                  LValueId 'a' (line 7, col 23)
+              Right:
+                LValueId 'b' (line 7, col 27)
+        VarDecl 'is_ready' (line 8, col 5):
+          Type:
+            Type: Bool
+          Init:
+            UnaryExpr '!' (line 8, col 21):
+              UnaryExpr '!' (line 8, col 22):
+                UnaryExpr '!' (line 8, col 23):
+                  LiteralBool: false (line 8, col 24)
+        VarDecl 'logic_check' (line 11, col 5):
+          Type:
+            Type: Bool
+          Init:
+            BinaryExpr '||' (line 11, col 24):
+              Left:
+                BinaryExpr '&&' (line 11, col 24):
+                  Left:
+                    BinaryExpr '<' (line 11, col 24):
+                      Left:
+                        LValueId 'a' (line 11, col 24)
+                      Right:
+                        LValueId 'b' (line 11, col 28)
+                  Right:
+                    BinaryExpr '>=' (line 11, col 33):
+                      Left:
+                        LValueId 'b' (line 11, col 33)
+                      Right:
+                        LValueId 'c' (line 11, col 38)
+              Right:
+                BinaryExpr '!=' (line 11, col 43):
+                  Left:
+                    LValueId 'a' (line 11, col 43)
+                  Right:
+                    LValueId 'c' (line 11, col 48)
+        VarDecl 'grouped_math' (line 14, col 5):
+          Type:
+            Type: Int
+          Init:
+            BinaryExpr '/' (line 14, col 24):
+              Left:
+                BinaryExpr '*' (line 14, col 24):
+                  Left:
+                    BinaryExpr '+' (line 14, col 25):
+                      Left:
+                        LValueId 'a' (line 14, col 25)
+                      Right:
+                        LValueId 'b' (line 14, col 29)
+                  Right:
+                    BinaryExpr '-' (line 14, col 35):
+                      Left:
+                        LValueId 'c' (line 14, col 35)
+                      Right:
+                        LValueId 'a' (line 14, col 39)
+              Right:
+                LValueId 'b' (line 14, col 44)
+        Return (line 16, col 5):
+          LValueId 'logic_check' (line 16, col 12)

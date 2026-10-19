@@ -1,0 +1,97 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'apply_filters' (line 2, col 1):
+    ReturnType:
+      Type: Pixel
+    Parameters:
+      Param 'p':
+        Type: Pixel
+    Body:
+      Block (line 2, col 38):
+        Return (line 3, col 5):
+          Call Builtin 'clamp' (line 3, col 12):
+            Arguments:
+              BinaryExpr '*' (line 3, col 18):
+                Left:
+                  LValueId 'p' (line 3, col 18)
+                Right:
+                  LiteralFloat: 1.200000 (line 3, col 22)
+              LiteralFloat: 0.000000 (line 3, col 27)
+              LiteralFloat: 255.000000 (line 3, col 32)
+  FunctionDecl 'main' (line 6, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 6, col 21):
+        VarDecl 'src' (line 7, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'load' (line 7, col 17):
+              Arguments:
+                LiteralString: "input.png" (line 7, col 22)
+        VarDecl 'flipped' (line 10, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'flip' (line 10, col 21):
+              Arguments:
+                LValueId 'src' (line 10, col 26)
+                Direction: HORIZONTAL (line 10, col 31)
+        VarDecl 'edges_x' (line 11, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'prewitt' (line 11, col 21):
+              Arguments:
+                LValueId 'src' (line 11, col 29)
+                Direction: X (line 11, col 34)
+        VarDecl 'edges_both' (line 12, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'sobel' (line 12, col 24):
+              Arguments:
+                LValueId 'src' (line 12, col 30)
+                Direction: BOTH (line 12, col 35)
+        VarDecl 'blurred_zero' (line 15, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'blur' (line 15, col 26):
+              Arguments:
+                LValueId 'src' (line 15, col 31)
+                LiteralInt: 5 (line 15, col 36)
+                Boundary: ZERO (line 15, col 39)
+        VarDecl 'convolved_reflect' (line 16, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'convolve' (line 16, col 31):
+              Arguments:
+                LValueId 'src' (line 16, col 40)
+                LValueId 'k' (line 16, col 45)
+                Boundary: REFLECT (line 16, col 48)
+        VarDecl 'mapped' (line 19, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'map' (line 19, col 20):
+              Arguments:
+                Call Builtin 'blur' (line 19, col 24):
+                  Arguments:
+                    LValueId 'src' (line 19, col 29)
+                    LiteralInt: 3 (line 19, col 34)
+                    Boundary: EDGE (line 19, col 37)
+                LValueId 'apply_filters' (line 19, col 44)
+        ExprStmt (line 21, col 5):
+          Call Builtin 'save' (line 21, col 5):
+            Arguments:
+              LValueId 'mapped' (line 21, col 10)
+              LiteralString: "output.png" (line 21, col 18)
+        Return (line 22, col 5):
+          <void>

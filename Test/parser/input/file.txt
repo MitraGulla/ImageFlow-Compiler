@@ -1,6 +1,0 @@
-func main() -> Void {
-    Image src = load("input.jpg");
-    Image gray = grayscale(src);
-    save(gray, "output.jpg");
-    return;
-}

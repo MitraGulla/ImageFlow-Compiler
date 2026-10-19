@@ -1,0 +1,96 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'increment' (line 2, col 1):
+    ReturnType:
+      Type: Int
+    Parameters:
+      Param 'val':
+        Type: Int
+    Body:
+      Block (line 2, col 32):
+        Return (line 3, col 5):
+          BinaryExpr '+' (line 3, col 12):
+            Left:
+              LValueId 'val' (line 3, col 12)
+            Right:
+              LiteralInt: 1 (line 3, col 18)
+  FunctionDecl 'add' (line 6, col 1):
+    ReturnType:
+      Type: Int
+    Parameters:
+      Param 'a':
+        Type: Int
+      Param 'b':
+        Type: Int
+    Body:
+      Block (line 6, col 31):
+        Return (line 7, col 5):
+          BinaryExpr '+' (line 7, col 12):
+            Left:
+              LValueId 'a' (line 7, col 12)
+            Right:
+              LValueId 'b' (line 7, col 16)
+  FunctionDecl 'main' (line 10, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 10, col 21):
+        VarDecl 'values' (line 11, col 5):
+          Type:
+            Type: Array<
+              Type: Int
+            >
+          Init:
+            Array (line 11, col 25):
+              LiteralInt: 10 (line 11, col 26)
+              LiteralInt: 20 (line 11, col 30)
+              LiteralInt: 30 (line 11, col 34)
+        Assign (line 14, col 5):
+          Target:
+            Index (line 14, col 5):
+              Base:
+                LValueId 'values' (line 14, col 5)
+              Index:
+                LiteralInt: 0 (line 14, col 12)
+          Value:
+            LiteralInt: 100 (line 14, col 17)
+        Assign (line 15, col 5):
+          Target:
+            Index (line 15, col 5):
+              Base:
+                LValueId 'values' (line 15, col 5)
+              Index:
+                LiteralInt: 1 (line 15, col 12)
+          Value:
+            BinaryExpr '+' (line 15, col 17):
+              Left:
+                Index (line 15, col 17):
+                  Base:
+                    LValueId 'values' (line 15, col 17)
+                  Index:
+                    LiteralInt: 0 (line 15, col 24)
+              Right:
+                Index (line 15, col 29):
+                  Base:
+                    LValueId 'values' (line 15, col 29)
+                  Index:
+                    LiteralInt: 2 (line 15, col 36)
+        VarDecl 'c' (line 18, col 5):
+          Type:
+            Type: Int
+          Init:
+            Call 'add' (line 18, col 13):
+              Arguments:
+                Call 'increment' (line 18, col 17):
+                  Arguments:
+                    LiteralInt: 4 (line 18, col 27)
+                Call 'add' (line 18, col 31):
+                  Arguments:
+                    LiteralInt: 5 (line 18, col 35)
+                    LiteralInt: 6 (line 18, col 38)
+        Return (line 20, col 5):
+          <void>

@@ -1,0 +1,22 @@
+// [valid case] targets deep multi dimensional array indexing and integer boundary limits.
+func calculate_determinant(Array<Array<Int>> matrix) -> Int {
+    Int a = matrix[0][0];
+    Int b = matrix[0][1];
+    Int c = matrix[1][0];
+    Int d = matrix[1][1];
+    return (a * d) - (b * c);
+}
+
+func main() -> Void {
+    Array<Array<Int>> grid = [
+        [5, 2], 
+        [3, 4]
+    ];
+    Int det = calculate_determinant(grid);
+    
+    Int max_safe = 2147483647;
+    Int overflow = 2147483648; 
+    Int massive_number = 999999999999999999999999999999999999;
+    
+    return;
+}

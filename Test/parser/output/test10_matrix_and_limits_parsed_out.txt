@@ -1,0 +1,128 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'calculate_determinant' (line 2, col 1):
+    ReturnType:
+      Type: Int
+    Parameters:
+      Param 'matrix':
+        Type: Array<
+          Type: Array<
+            Type: Int
+          >
+        >
+    Body:
+      Block (line 2, col 61):
+        VarDecl 'a' (line 3, col 5):
+          Type:
+            Type: Int
+          Init:
+            Index (line 3, col 13):
+              Base:
+                Index (line 3, col 13):
+                  Base:
+                    LValueId 'matrix' (line 3, col 13)
+                  Index:
+                    LiteralInt: 0 (line 3, col 20)
+              Index:
+                LiteralInt: 0 (line 3, col 23)
+        VarDecl 'b' (line 4, col 5):
+          Type:
+            Type: Int
+          Init:
+            Index (line 4, col 13):
+              Base:
+                Index (line 4, col 13):
+                  Base:
+                    LValueId 'matrix' (line 4, col 13)
+                  Index:
+                    LiteralInt: 0 (line 4, col 20)
+              Index:
+                LiteralInt: 1 (line 4, col 23)
+        VarDecl 'c' (line 5, col 5):
+          Type:
+            Type: Int
+          Init:
+            Index (line 5, col 13):
+              Base:
+                Index (line 5, col 13):
+                  Base:
+                    LValueId 'matrix' (line 5, col 13)
+                  Index:
+                    LiteralInt: 1 (line 5, col 20)
+              Index:
+                LiteralInt: 0 (line 5, col 23)
+        VarDecl 'd' (line 6, col 5):
+          Type:
+            Type: Int
+          Init:
+            Index (line 6, col 13):
+              Base:
+                Index (line 6, col 13):
+                  Base:
+                    LValueId 'matrix' (line 6, col 13)
+                  Index:
+                    LiteralInt: 1 (line 6, col 20)
+              Index:
+                LiteralInt: 1 (line 6, col 23)
+        Return (line 7, col 5):
+          BinaryExpr '-' (line 7, col 12):
+            Left:
+              BinaryExpr '*' (line 7, col 13):
+                Left:
+                  LValueId 'a' (line 7, col 13)
+                Right:
+                  LValueId 'd' (line 7, col 17)
+            Right:
+              BinaryExpr '*' (line 7, col 23):
+                Left:
+                  LValueId 'b' (line 7, col 23)
+                Right:
+                  LValueId 'c' (line 7, col 27)
+  FunctionDecl 'main' (line 10, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 10, col 21):
+        VarDecl 'grid' (line 11, col 5):
+          Type:
+            Type: Array<
+              Type: Array<
+                Type: Int
+              >
+            >
+          Init:
+            Array (line 11, col 30):
+              Array (line 12, col 9):
+                LiteralInt: 5 (line 12, col 10)
+                LiteralInt: 2 (line 12, col 13)
+              Array (line 13, col 9):
+                LiteralInt: 3 (line 13, col 10)
+                LiteralInt: 4 (line 13, col 13)
+        VarDecl 'det' (line 15, col 5):
+          Type:
+            Type: Int
+          Init:
+            Call 'calculate_determinant' (line 15, col 15):
+              Arguments:
+                LValueId 'grid' (line 15, col 37)
+        VarDecl 'max_safe' (line 17, col 5):
+          Type:
+            Type: Int
+          Init:
+            LiteralInt: 2147483647 (line 17, col 20)
+        VarDecl 'overflow' (line 18, col 5):
+          Type:
+            Type: Int
+          Init:
+            LiteralInt: -2147483648 (line 18, col 20)
+        VarDecl 'massive_number' (line 19, col 5):
+          Type:
+            Type: Int
+          Init:
+            LiteralInt: -1 (line 19, col 26)
+        Return (line 21, col 5):
+          <void>

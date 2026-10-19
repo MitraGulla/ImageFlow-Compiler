@@ -1,0 +1,23 @@
+// [valid case] targets all remaining built in image functions and domain constants.
+func apply_filters(Pixel p) -> Pixel {
+    return clamp(p * 1.2, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Image src = load("input.png");
+    
+    // direction constants
+    Image flipped = flip(src, HORIZONTAL);
+    Image edges_x = prewitt(src, X);
+    Image edges_both = sobel(src, BOTH);
+    
+    // boundary constants
+    Image blurred_zero = blur(src, 5, ZERO);
+    Image convolved_reflect = convolve(src, k, REFLECT);
+    
+    // nested built in calls
+    Image mapped = map(blur(src, 3, EDGE), apply_filters);
+    
+    save(mapped, "output.png");
+    return;
+}

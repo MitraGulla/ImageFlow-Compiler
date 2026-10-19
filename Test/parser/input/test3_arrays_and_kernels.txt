@@ -1,0 +1,21 @@
+func array_and_kernel_checks() -> Void {
+    // [valid case] checks multi dimension array types and literals
+    Array<Array<Int>> grid = [
+        [1, 2, 3],
+        [4, 5, 6]
+    ];
+    
+    // [valid case] checks chained lvalue array indexing
+    Int value = grid[1][2];
+    
+    // [valid case] checks strictly enforced kernel constructor rule
+    Kernel k = kernel([
+        [-1.0, 0.0, 1.0],
+        [-2.0, 0.0, 2.0],
+        [-1.0, 0.0, 1.0]
+    ]);
+    
+    // [invalid case] breaking 'kernel()' rule by passing an Int instead of an Array
+    Kernel bad_k = kernel(5);
+    return;
+}

@@ -1,0 +1,168 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 3, col 1):
+  FunctionDecl 'enhance_trace' (line 3, col 1):
+    ReturnType:
+      Type: Pixel
+    Parameters:
+      Param 'mana':
+        Type: Pixel
+    Body:
+      Block (line 3, col 41):
+        Return (line 4, col 5):
+          Call Builtin 'clamp' (line 4, col 12):
+            Arguments:
+              BinaryExpr '*' (line 4, col 18):
+                Left:
+                  LValueId 'mana' (line 4, col 18)
+                Right:
+                  LiteralFloat: 1.500000 (line 4, col 25)
+              LiteralFloat: 0.000000 (line 4, col 30)
+              LiteralFloat: 255.000000 (line 4, col 35)
+  FunctionDecl 'process_batch' (line 7, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      Param 'batch':
+        Type: Array<
+          Type: Image
+        >
+      Param 'size':
+        Type: Int
+    Body:
+      Block (line 7, col 58):
+        For (line 8, col 5):
+          Init:
+            VarDecl 'i' (line 8, col 10):
+              Type:
+                Type: Int
+              Init:
+                LiteralInt: 0 (line 8, col 18)
+          Condition:
+            BinaryExpr '<' (line 8, col 21):
+              Left:
+                LValueId 'i' (line 8, col 21)
+              Right:
+                LValueId 'size' (line 8, col 25)
+          Update:
+            Assign (line 8, col 31):
+              Target:
+                LValueId 'i' (line 8, col 31)
+              Value:
+                BinaryExpr '+' (line 8, col 35):
+                  Left:
+                    LValueId 'i' (line 8, col 35)
+                  Right:
+                    LiteralInt: 1 (line 8, col 39)
+          Body:
+            Block (line 8, col 42):
+              Assign (line 9, col 9):
+                Target:
+                  Index (line 9, col 9):
+                    Base:
+                      LValueId 'batch' (line 9, col 9)
+                    Index:
+                      LValueId 'i' (line 9, col 15)
+                Value:
+                  Call Builtin 'grayscale' (line 9, col 20):
+                    Arguments:
+                      Index (line 9, col 30):
+                        Base:
+                          LValueId 'batch' (line 9, col 30)
+                        Index:
+                          LValueId 'i' (line 9, col 36)
+              If (line 11, col 9):
+                Condition:
+                  BinaryExpr '==' (line 11, col 13):
+                    Left:
+                      BinaryExpr '%' (line 11, col 13):
+                        Left:
+                          LValueId 'i' (line 11, col 13)
+                        Right:
+                          LiteralInt: 2 (line 11, col 17)
+                    Right:
+                      LiteralInt: 0 (line 11, col 22)
+                Then:
+                  Block (line 11, col 25):
+                    Assign (line 12, col 13):
+                      Target:
+                        Index (line 12, col 13):
+                          Base:
+                            LValueId 'batch' (line 12, col 13)
+                          Index:
+                            LValueId 'i' (line 12, col 19)
+                      Value:
+                        Call Builtin 'flip' (line 12, col 24):
+                          Arguments:
+                            Index (line 12, col 29):
+                              Base:
+                                LValueId 'batch' (line 12, col 29)
+                              Index:
+                                LValueId 'i' (line 12, col 35)
+                            Direction: HORIZONTAL (line 12, col 39)
+                Else:
+                  Block (line 13, col 16):
+                    Assign (line 14, col 13):
+                      Target:
+                        Index (line 14, col 13):
+                          Base:
+                            LValueId 'batch' (line 14, col 13)
+                          Index:
+                            LValueId 'i' (line 14, col 19)
+                      Value:
+                        Call Builtin 'map' (line 14, col 24):
+                          Arguments:
+                            Index (line 14, col 28):
+                              Base:
+                                LValueId 'batch' (line 14, col 28)
+                              Index:
+                                LValueId 'i' (line 14, col 34)
+                            LValueId 'enhance_trace' (line 14, col 38)
+        Return (line 17, col 5):
+          <void>
+  FunctionDecl 'main' (line 20, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 20, col 21):
+        VarDecl 'batch' (line 21, col 5):
+          Type:
+            Type: Array<
+              Type: Image
+            >
+          Init:
+            Array (line 21, col 26):
+              Call Builtin 'load' (line 21, col 27):
+                Arguments:
+                  LiteralString: "1.png" (line 21, col 32)
+              Call Builtin 'load' (line 21, col 42):
+                Arguments:
+                  LiteralString: "2.png" (line 21, col 47)
+        ExprStmt (line 22, col 5):
+          Call 'process_batch' (line 22, col 5):
+            Arguments:
+              LValueId 'batch' (line 22, col 19)
+              LiteralInt: 2 (line 22, col 26)
+        ExprStmt (line 23, col 5):
+          Call Builtin 'save' (line 23, col 5):
+            Arguments:
+              Index (line 23, col 10):
+                Base:
+                  LValueId 'batch' (line 23, col 10)
+                Index:
+                  LiteralInt: 0 (line 23, col 16)
+              LiteralString: "out1.png" (line 23, col 20)
+        ExprStmt (line 24, col 5):
+          Call Builtin 'save' (line 24, col 5):
+            Arguments:
+              Index (line 24, col 10):
+                Base:
+                  LValueId 'batch' (line 24, col 10)
+                Index:
+                  LiteralInt: 1 (line 24, col 16)
+              LiteralString: "out2.png" (line 24, col 20)
+        Return (line 25, col 5):
+          <void>
