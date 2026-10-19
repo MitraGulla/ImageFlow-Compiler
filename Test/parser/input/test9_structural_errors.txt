@@ -1,0 +1,18 @@
+// [invalid case] tests syntax error recovery for missing punctuation and bad lvalues.
+func main() -> Void {
+    // missing semicolon
+    Int missing_semi = 10
+    
+    // cannot assign to a literal (forces an l value error)
+    5 = missing_semi;
+    
+    // missing closing parenthesis
+    if (missing_semi > 0 {
+        missing_semi = 0;
+    }
+    
+    // missing array closing bracket
+    Array<Int> bad_arr = [1, 2, 3;
+    
+    return;
+}

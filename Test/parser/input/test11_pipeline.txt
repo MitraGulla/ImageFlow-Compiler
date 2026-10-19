@@ -1,0 +1,26 @@
+// [VALID] The final integration test: a realistic ImageFlow pipeline 
+// combining loops, logic, arrays, built-ins, and custom pixels.
+func enhance_trace(Pixel mana) -> Pixel {
+    return clamp(mana * 1.5, 0.0, 255.0);
+}
+
+func process_batch(Array<Image> batch, Int size) -> Void {
+    for (Int i = 0; i < size; i = i + 1) {
+        batch[i] = grayscale(batch[i]);
+        
+        if (i % 2 == 0) {
+            batch[i] = flip(batch[i], HORIZONTAL);
+        } else {
+            batch[i] = map(batch[i], enhance_trace);
+        }
+    }
+    return;
+}
+
+func main() -> Void {
+    Array<Image> batch = [load("1.png"), load("2.png")];
+    process_batch(batch, 2);
+    save(batch[0], "out1.png");
+    save(batch[1], "out2.png");
+    return;
+}

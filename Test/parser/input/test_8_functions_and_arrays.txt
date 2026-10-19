@@ -1,0 +1,21 @@
+// [valid case] custom function declarations, nested arguments, and array mutations.
+func increment(Int val) -> Int {
+    return val + 1;
+}
+
+func add(Int a, Int b) -> Int {
+    return a + b;
+}
+
+func main() -> Void {
+    Array<Int> values = [10, 20, 30];
+    
+    // array index assignments
+    values[0] = 100;
+    values[1] = values[0] + values[2];
+    
+    // nested custom function calls
+    Int c = add(increment(4), add(5, 6));
+    
+    return;
+}

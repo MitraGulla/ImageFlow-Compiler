@@ -1,0 +1,17 @@
+// [valid case] targets operator precedence, logical chaining, and unary operators.
+func calculate_metrics(Int a, Int b, Int c) -> Bool {
+    // math precedence: multiplication and modulo evaluate before addition
+    Int math_check = a + b * c - a % b;
+    
+    // unary stacking: Negative signs and logical NOTs
+    Int unary_math = -a * b;
+    Bool is_ready = !!!false;
+    
+    // logic precedence: Comparisons evaluate before AND (&&), which evaluates before OR (||)
+    Bool logic_check = a < b && b >= c || a != c;
+    
+    // parentheses grouping overriding default precedence
+    Int grouped_math = (a + b) * (c - a) / b;
+    
+    return logic_check;
+}

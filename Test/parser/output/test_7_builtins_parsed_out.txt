@@ -1,0 +1,101 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'pipeline' (line 2, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      Param 'base_img':
+        Type: Image
+    Body:
+      Block (line 2, col 38):
+        VarDecl 'head' (line 4, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'crop' (line 4, col 18):
+              Arguments:
+                LValueId 'base_img' (line 4, col 23)
+                LiteralInt: 0 (line 4, col 33)
+                LiteralInt: 0 (line 4, col 36)
+                LiteralInt: 100 (line 4, col 39)
+                LiteralInt: 100 (line 4, col 44)
+        VarDecl 'torso' (line 5, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'region' (line 5, col 19):
+              Arguments:
+                LValueId 'base_img' (line 5, col 26)
+                LiteralInt: 0 (line 5, col 36)
+                LiteralInt: 100 (line 5, col 39)
+                LiteralInt: 200 (line 5, col 44)
+                LiteralInt: 200 (line 5, col 49)
+        VarDecl 'scaled' (line 6, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'resize' (line 6, col 20):
+              Arguments:
+                LValueId 'head' (line 6, col 27)
+                LiteralInt: 50 (line 6, col 33)
+                LiteralInt: 50 (line 6, col 37)
+        VarDecl 'tilted' (line 7, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'rotate' (line 7, col 20):
+              Arguments:
+                LValueId 'torso' (line 7, col 27)
+                LiteralFloat: 45.500000 (line 7, col 34)
+        VarDecl 'gray' (line 9, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'grayscale' (line 9, col 18):
+              Arguments:
+                LValueId 'scaled' (line 9, col 28)
+        VarDecl 'g_blurred' (line 10, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'gaussian_blur' (line 10, col 23):
+              Arguments:
+                LValueId 'gray' (line 10, col 37)
+                LiteralInt: 5 (line 10, col 43)
+                LiteralFloat: 2.500000 (line 10, col 46)
+        VarDecl 'sharpened' (line 11, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'sharpen' (line 11, col 23):
+              Arguments:
+                LValueId 'g_blurred' (line 11, col 31)
+                LiteralFloat: 1.500000 (line 11, col 42)
+        VarDecl 'smoothed' (line 12, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'median_filter' (line 12, col 22):
+              Arguments:
+                LValueId 'sharpened' (line 12, col 36)
+                LiteralInt: 3 (line 12, col 47)
+        VarDecl 'edges' (line 13, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'laplacian' (line 13, col 19):
+              Arguments:
+                LValueId 'smoothed' (line 13, col 29)
+                LiteralInt: 5 (line 13, col 39)
+        VarDecl 'mask' (line 14, col 5):
+          Type:
+            Type: Image
+          Init:
+            Call Builtin 'threshold' (line 14, col 18):
+              Arguments:
+                LValueId 'edges' (line 14, col 28)
+                LiteralInt: 127 (line 14, col 35)
+        Return (line 16, col 5):
+          <void>

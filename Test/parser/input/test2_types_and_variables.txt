@@ -1,0 +1,19 @@
+func variable_checks() -> Void {
+    // [valid case] checks all scalar types and string literals
+    Int width = 1920;
+    Float gamma = 2.2;
+    Bool is_active = false;
+    String filename = "render.png";
+    
+    // [valid case] checking domains primitive types
+    Image buffer;
+    Pixel p;
+    
+    // [valid case] checking re assignment using an existing variable (lvalue)
+    width = width + 100;
+    
+    // [invalid case] forces a failure of the 'var_decl_stmt' rule by omitting semicolon
+    Float broken_declaration = 1.5
+    
+    return;
+}

@@ -1,0 +1,17 @@
+// [valid case] targets geometric, filtering operations.
+func pipeline(Image base_img) -> Void{
+    
+    Image head = crop(base_img, 0, 0, 100, 100);
+    Image torso = region(base_img, 0, 100, 200, 200);
+    Image scaled = resize(head, 50, 50);
+    Image tilted = rotate(torso, 45.5);
+    
+    Image gray = grayscale(scaled);
+    Image g_blurred = gaussian_blur(gray, 5, 2.5);
+    Image sharpened = sharpen(g_blurred, 1.5);
+    Image smoothed = median_filter(sharpened, 3);
+    Image edges = laplacian(smoothed, 5);
+    Image mask = threshold(edges, 127);
+    
+    return;
+}

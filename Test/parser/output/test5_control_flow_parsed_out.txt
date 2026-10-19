@@ -1,0 +1,101 @@
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'process_sequence' (line 2, col 1):
+    ReturnType:
+      Type: Int
+    Parameters:
+      Param 'limit':
+        Type: Int
+    Body:
+      Block (line 2, col 41):
+        VarDecl 'counter' (line 3, col 5):
+          Type:
+            Type: Int
+          Init:
+            LiteralInt: 0 (line 3, col 19)
+        While (line 5, col 5):
+          Condition:
+            BinaryExpr '<' (line 5, col 12):
+              Left:
+                LValueId 'counter' (line 5, col 12)
+              Right:
+                LValueId 'limit' (line 5, col 22)
+          Body:
+            Block (line 5, col 29):
+              If (line 6, col 9):
+                Condition:
+                  BinaryExpr '==' (line 6, col 13):
+                    Left:
+                      LValueId 'counter' (line 6, col 13)
+                    Right:
+                      LiteralInt: 5 (line 6, col 24)
+                Then:
+                  Block (line 6, col 27):
+                    Assign (line 7, col 13):
+                      Target:
+                        LValueId 'counter' (line 7, col 13)
+                      Value:
+                        BinaryExpr '+' (line 7, col 23):
+                          Left:
+                            LValueId 'counter' (line 7, col 23)
+                          Right:
+                            LiteralInt: 2 (line 7, col 33)
+                    Continue (line 8, col 13)
+                Else:
+                  If (line 9, col 16):
+                    Condition:
+                      BinaryExpr '>' (line 9, col 20):
+                        Left:
+                          LValueId 'counter' (line 9, col 20)
+                        Right:
+                          LiteralInt: 10 (line 9, col 30)
+                    Then:
+                      Block (line 9, col 34):
+                        Break (line 10, col 13)
+                    Else:
+                      Block (line 11, col 16):
+                        Assign (line 12, col 13):
+                          Target:
+                            LValueId 'counter' (line 12, col 13)
+                          Value:
+                            BinaryExpr '+' (line 12, col 23):
+                              Left:
+                                LValueId 'counter' (line 12, col 23)
+                              Right:
+                                LiteralInt: 1 (line 12, col 33)
+        For (line 17, col 5):
+          Init:
+            <null>
+          Condition:
+            BinaryExpr '<' (line 17, col 13):
+              Left:
+                LValueId 'counter' (line 17, col 13)
+              Right:
+                LiteralInt: 100 (line 17, col 23)
+          Update:
+            <null>
+          Body:
+            Block (line 17, col 30):
+              Assign (line 18, col 9):
+                Target:
+                  LValueId 'counter' (line 18, col 9)
+                Value:
+                  BinaryExpr '+' (line 18, col 19):
+                    Left:
+                      LValueId 'counter' (line 18, col 19)
+                    Right:
+                      LiteralInt: 5 (line 18, col 29)
+              If (line 19, col 9):
+                Condition:
+                  BinaryExpr '==' (line 19, col 13):
+                    Left:
+                      LValueId 'counter' (line 19, col 13)
+                    Right:
+                      LiteralInt: 50 (line 19, col 24)
+                Then:
+                  Block (line 19, col 28):
+                    Break (line 20, col 13)
+        Return (line 24, col 5):
+          LValueId 'counter' (line 24, col 12)
