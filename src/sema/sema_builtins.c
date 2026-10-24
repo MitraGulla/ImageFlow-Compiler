@@ -165,7 +165,153 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, void
         if (!is_error_type(t3) && !is_float(t3)) sema_error_type(call_node->loc, "sigma must be Float", "Float", get_type_name(t3));
         return get_type_image();
     }
+
+    // 10. sharpen: (Image, Float strength) -> Image
+    if (kind == CALL_SHARPEN) {
+        if (num_args != 2) {
+            sema_error(call_node->loc, "sharpen() expects 2 arguments (Image, Float strength)");
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
+        if (!is_error_type(t2) && !is_float(t2)) sema_error_type(call_node->loc, "strength must be Float", "Float", get_type_name(t2));
+        return get_type_image();
+    }
+
+    // 11. convolve: (Image, Kernel) or (Image, Kernel, Boundary) -> Image
+    if (kind == CALL_CONVOLVE) {
+        if (num_args < 2 || num_args > 3) {
+            sema_error(call_node->loc, "convolve() expects 2 or 3 arguments: (Image, Kernel [, Boundary])");
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
+        if (!is_error_type(t2) && !is_kernel(t2)) sema_error_type(call_node->loc, "2nd argument must be Kernel", "Kernel", get_type_name(t2));
+        if (num_args == 3) {
+            AstNode *t3 = check_expr(get_arg(args, 2), ctx);
+            if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
+        }
+        return get_type_image();
+    }
+
+    // 12. clamp: (value, lo, hi) -> same domain type as value
+    if (kind == CALL_CLAMP) {
+        if (num_args != 3) {
+            sema_error(call_node->loc, "clamp() expects 3 arguments (value, lo, hi)");
+            return get_type_error();
+        }
+        AstNode *val_type = check_expr(get_arg(args, 0), ctx);
+        AstNode *lo_type = check_expr(get_arg(args, 1), ctx);
+        AstNode *hi_type = check_expr(get_arg(args, 2), ctx);
+
+        if (!is_error_type(val_type) && !is_numeric(val_type) && !is_image(val_type) && !is_pixel(val_type)) {
+            sema_error(call_node->loc, "clamp() value must be numeric, Pixel, or Image");
+        }
+        if (!is_error_type(lo_type) && !is_numeric(lo_type)) sema_error_type(call_node->loc, "clamp() 'lo' must be numeric", "Float", get_type_name(lo_type));
+        if (!is_error_type(hi_type) && !is_numeric(hi_type)) sema_error_type(call_node->loc, "clamp() 'hi' must be numeric", "Float", get_type_name(hi_type));
+
+        return val_type;
+    }
+
+    // 13. map: (Image, func) -> Image  where func has signature Pixel -> Pixel
+    if (kind == CALL_MAP) {
+        if (num_args != 2) {
+            sema_error(call_node->loc, "map() expects 2 arguments (Image, Pixel->Pixel func)");
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) {
+            sema_error_type(call_node->loc, "1st argument of map() must be Image", "Image", get_type_name(t1));
+        }
+
+        AstNode *fn_arg = get_arg(args, 1);
+        if (fn_arg && fn_arg->kind == AST_LVALUE_ID) {
+            const char *fn_name = fn_arg->as.lvalue_id.name;
+            // Lookup function in symbol table
+            SymbolTable *st = (SymbolTable *)ctx; // Passed context
+            Symbol *fn_sym = symbol_lookup(st, fn_name);
+            if (!fn_sym || fn_sym->kind != SYMBOL_FUNC) {
+                sema_error_name(fn_arg->loc, "map() 2nd argument must be a declared function", fn_name);
+            } else {
+                // Must return Pixel
+                if (!is_pixel(fn_sym->type)) {
+                    sema_error_type(fn_arg->loc, "pixel function for map() must return Pixel", "Pixel", get_type_name(fn_sym->type));
+                }
+                // Must take exactly 1 argument of type Pixel
+                if (count_args(fn_sym->params) != 1) {
+                    sema_error(fn_arg->loc, "pixel function for map() must accept exactly 1 parameter");
+                } else if (!is_pixel(fn_sym->params->node->as.param.type)) {
+                    sema_error_type(fn_arg->loc, "pixel function parameter must be Pixel", "Pixel", get_type_name(fn_sym->params->node->as.param.type));
+                }
+            }
+        } else {
+            sema_error(call_node->loc, "2nd argument of map() must be a function name");
+        }
+        return get_type_image();
+    }
     
 
     return get_type_image();
 }
+
+
+// Check Kernel([[...]]) constructor
+AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_expr, void *ctx) {
+    if (!kernel_node || kernel_node->kind != AST_KERNEL_CONSTRUCTOR) {
+        return get_type_error();
+    }
+
+    AstNode *matrix = kernel_node->as.kernel_constructor.matrix;
+    if (!matrix || matrix->kind != AST_ARRAY) {
+        sema_error(kernel_node->loc, "Kernel constructor requires a 2D array matrix [[...]]");
+        return get_type_error();
+    }
+
+    AstNodeList *rows = matrix->as.array.elements;
+    if (!rows) {
+        sema_error(kernel_node->loc, "Kernel matrix cannot be empty");
+        return get_type_error();
+    }
+
+    int expected_cols = -1;
+    int row_idx = 0;
+
+    while (rows != NULL) {
+        AstNode *row_node = rows->node;
+        if (!row_node || row_node->kind != AST_ARRAY) {
+            sema_error(row_node ? row_node->loc : kernel_node->loc, 
+                       "Kernel matrix must be a 2D array of rows [[...], [...]]");
+            return get_type_error();
+        }
+
+        AstNodeList *cols = row_node->as.array.elements;
+        int current_cols = count_args(cols);
+
+        if (expected_cols == -1) {
+            expected_cols = current_cols;
+        } else if (current_cols != expected_cols) {
+            sema_error(row_node->loc, 
+                       "Kernel matrix must be rectangular (row has different length)");
+            return get_type_error();
+        }
+
+        // Verify each element in the row is a number
+        while (cols != NULL) {
+            AstNode *elem = cols->node;
+            AstNode *elem_type = check_expr(elem, ctx);
+            if (!is_error_type(elem_type) && !is_numeric(elem_type)) {
+                sema_error_type(elem->loc, "Kernel coefficients must be numeric (Int or Float)",
+                                "Float", get_type_name(elem_type));
+            }
+            cols = cols->next;
+        }
+
+        row_idx++;
+        rows = rows->next;
+    }
+
+    return get_type_kernel();
+}
+
