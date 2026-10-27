@@ -273,3 +273,242 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
             break;
     }
 }
+
+// Expression Type Checking & Evaluation
+static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
+    if (!expr) return get_type_error();
+
+    switch (expr->kind) {
+        case AST_LITERAL_INT:
+            return get_type_int();
+
+        case AST_LITERAL_FLOAT:
+            return get_type_float();
+
+        case AST_LITERAL_STRING:
+            return get_type_string();
+
+        case AST_LITERAL_BOOL:
+            return get_type_bool();
+
+        case AST_DIRECTION:
+            return get_type_direction();
+
+        case AST_BOUNDARY:
+            return get_type_boundary();
+
+        case AST_LVALUE_ID: {
+            const char *name = expr->as.lvalue_id.name;
+            Symbol *sym = symbol_lookup(ctx->st, name);
+            if (sym == NULL) {
+                sema_error_name(expr->loc, "use of undeclared variable", name);
+                return get_type_error();
+            }
+            return sym->type;
+        }
+
+        // Array literal [e1, e2, e3] (must be homogeneous)
+        case AST_ARRAY: {
+            AstNodeList *elems = expr->as.array.elements;
+            if (!elems) {
+                return create_array_type(get_type_void());
+            }
+
+            AstNode *first_type = check_expression(elems->node, ctx);
+            AstNodeList *curr = elems->next;
+
+            while (curr != NULL) {
+                AstNode *elem_type = check_expression(curr->node, ctx);
+                if (!is_error_type(elem_type) && !is_error_type(first_type)) {
+                    if (!types_match(first_type, elem_type)) {
+                        sema_error_type(curr->node->loc, "array elements must have identical types",
+                                        get_type_name(first_type), get_type_name(elem_type));
+                    }
+                }
+                curr = curr->next;
+            }
+
+            return create_array_type(first_type);
+        }
+
+        // Kernel constructor: Kernel([[...]])
+        case AST_KERNEL_CONSTRUCTOR:
+            return check_kernel_constructor(expr, check_expr_wrapper, ctx->st);
+
+        // Binary Expressions (Arithmetic, Image math, Comparisons, Logic)
+        case AST_BINARY_EXPR: {
+            BinaryOp op = expr->as.binary_expr.op;
+            AstNode *left = check_expression(expr->as.binary_expr.left, ctx);
+            AstNode *right = check_expression(expr->as.binary_expr.right, ctx);
+
+            if (is_error_type(left) || is_error_type(right)) {
+                return get_type_error();
+            }
+
+            // 1. Arithmetic (+, -, *, /, %)
+            if (op == BINOP_ADD || op == BINOP_SUB || op == BINOP_MUL || 
+                op == BINOP_DIV || op == BINOP_MOD) {
+
+                // Case A: Image - Image, Image + Image, Image * Image
+                if (is_image(left) && is_image(right)) {
+                    return get_type_image();
+                }
+
+                // Case B: Image - Scalar, Image * Scalar (e.g. img * 1.2, img - 20.0)
+                if (is_image(left) && is_numeric(right)) {
+                    return get_type_image();
+                }
+                if (is_numeric(left) && is_image(right)) {
+                    return get_type_image();
+                }
+
+                // Case C: Pixel - Pixel, Pixel + Pixel
+                if (is_pixel(left) && is_pixel(right)) {
+                    return get_type_pixel();
+                }
+
+                // Case D: Pixel * Scalar (e.g. pixel * 1.5 in brighten function)
+                if (is_pixel(left) && is_numeric(right)) {
+                    return get_type_pixel();
+                }
+                if (is_numeric(left) && is_pixel(right)) {
+                    return get_type_pixel();
+                }
+
+                // Case E: Standard numeric math (Int + Int, Float + Float)
+                if (is_numeric(left) && is_numeric(right)) {
+                    if (!types_match(left, right)) {
+                        sema_error_type(expr->loc, "arithmetic operands must have matching types",
+                                        get_type_name(left), get_type_name(right));
+                        return get_type_error();
+                    }
+                    return left;
+                }
+
+                sema_error(expr->loc, "invalid operands for arithmetic operator");
+                return get_type_error();
+            }
+
+            // 2. Comparison (<, <=, >, >=)
+            if (op == BINOP_LT || op == BINOP_LE || op == BINOP_GT || op == BINOP_GE) {
+                if (!is_numeric(left) || !is_numeric(right)) {
+                    sema_error(expr->loc, "comparison operator requires numeric operands");
+                    return get_type_error();
+                }
+                return get_type_bool();
+            }
+
+            // 3. Equality (==, !=)
+            if (op == BINOP_EQ || op == BINOP_NE) {
+                if (!types_match(left, right)) {
+                    sema_error_type(expr->loc, "equality operator requires operands of same type",
+                                    get_type_name(left), get_type_name(right));
+                    return get_type_error();
+                }
+                return get_type_bool();
+            }
+
+            // 4. Logic (&&, ||)
+            if (op == BINOP_AND || op == BINOP_OR) {
+                if (!is_bool(left) || !is_bool(right)) {
+                    sema_error(expr->loc, "logical operator requires Bool operands");
+                    return get_type_error();
+                }
+                return get_type_bool();
+            }
+
+            return get_type_error();
+        }
+
+        // Unary Expressions (Negation '-', Not '!')
+        case AST_UNARY_EXPR: {
+            UnaryOp op = expr->as.unary_expr.op;
+            AstNode *op_type = check_expression(expr->as.unary_expr.operand, ctx);
+            if (is_error_type(op_type)) return get_type_error();
+
+            if (op == UNOP_NEG) {
+                if (!is_numeric(op_type) && !is_pixel(op_type)) {
+                    sema_error(expr->loc, "unary negation '-' requires numeric or Pixel operand");
+                    return get_type_error();
+                }
+                return op_type;
+            } else if (op == UNOP_NOT) {
+                if (!is_bool(op_type)) {
+                    sema_error(expr->loc, "logical not '!' requires Bool operand");
+                    return get_type_error();
+                }
+                return get_type_bool();
+            }
+            return get_type_error();
+        }
+
+        // Indexing: arr[index] or img[index]
+        case AST_INDEX: {
+            AstNode *base_type = check_expression(expr->as.index.base, ctx);
+            AstNode *idx_type = check_expression(expr->as.index.index, ctx);
+
+            if (is_error_type(base_type) || is_error_type(idx_type)) {
+                return get_type_error();
+            }
+
+            if (!is_int(idx_type)) {
+                sema_error_type(expr->loc, "index must be Int", "Int", get_type_name(idx_type));
+            }
+
+            if (is_array(base_type)) {
+                return base_type->as.type.element_type;
+            } else if (is_image(base_type)) {
+                return get_type_pixel();
+            } else {
+                sema_error(expr->loc, "indexing requires an Array or Image");
+                return get_type_error();
+            }
+        }
+
+        // Function calls (User-defined or Built-in)
+        case AST_CALL: {
+            CallKind kind = expr->as.call.kind;
+
+            // Custom user-defined function call
+            if (kind == CALL_CUSTOM) {
+                const char *name = expr->as.call.name;
+                Symbol *sym = symbol_lookup(ctx->st, name);
+                if (sym == NULL || sym->kind != SYMBOL_FUNC) {
+                    sema_error_name(expr->loc, "call to undeclared function", name);
+                    return get_type_error();
+                }
+
+                // Verify argument count and types against parameter list
+                AstNodeList *expected = sym->params;
+                AstNodeList *actual = expr->as.call.args;
+                int arg_idx = 1;
+
+                while (expected != NULL && actual != NULL) {
+                    AstNode *exp_type = expected->node->as.param.type;
+                    AstNode *act_type = check_expression(actual->node, ctx);
+
+                    if (!is_error_type(act_type) && !types_match(exp_type, act_type)) {
+                        sema_error_type(actual->node->loc, "argument type mismatch in function call",
+                                        get_type_name(exp_type), get_type_name(act_type));
+                    }
+                    expected = expected->next;
+                    actual = actual->next;
+                    arg_idx++;
+                }
+
+                if (expected != NULL || actual != NULL) {
+                    sema_error_name(expr->loc, "wrong number of arguments for function", name);
+                }
+
+                return sym->type;
+            } else {
+                // Built-in image operation (all 20 functions handled here)
+                return check_builtin_call(expr, check_expr_wrapper, ctx->st);
+            }
+        }
+
+        default:
+            return get_type_error();
+    }
+}
+
