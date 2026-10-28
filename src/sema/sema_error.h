@@ -12,7 +12,7 @@ void sema_error(SourceLoc loc,const char* msg);
 void sema_error_name(SourceLoc loc,const char* msg,const char *name);
 
 //For type mismatch ()e.g. expected Int, got Bool)
-void sema_erro_type(SourceLoc loc,const char* msg,const char* expected,const char* got);
+void sema_error_type(SourceLoc loc,const char* msg,const char* expected,const char* got);
 
 //to reset error count 
 void sema_error_reset(void);
