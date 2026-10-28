@@ -60,21 +60,26 @@ static SourceLoc make_loc(YYLTYPE loc) {
 %token HORIZONTAL_DIR VERTICAL_DIR X_DIR Y_DIR BOTH_DIR
 %token EDGE ZERO REFLECT
 
-%token PLUS MINUS MUL DIV MOD ASSIGN
-%token LT GT LE GE EQ NE
-%token AND OR NOT ARROW
+%token LPAREN "(" RPAREN ")"
+%token LBRACE "{" RBRACE "}"
+%token LBRACKET "[" RBRACKET "]"
+%token COMMA "," SEMICOLON ";"
 
-%token LPAREN RPAREN LBRACE RBRACE LBRACKET RBRACKET COMMA SEMICOLON
+%token PLUS "+" MINUS "-" MUL "*" DIV "/" MOD "%"
+%token ASSIGN "="
+%token LT "<" GT ">" LE "<=" GE ">=" EQ "==" NE "!="
+%token AND "&&" OR "||" NOT "!"
+%token ARROW "->"
 
-%type <node> program func_decl param type stmt block_stmt var_decl_stmt assign_stmt expr_stmt if_stmt for_stmt for_init for_var_decl for_update while_stmt return_stmt break_stmt continue_stmt expr primary_expr lvalue call_expr array_literal
-%type <node_list> func_decl_list param_list param_list_nonempty stmt_list array_elements_opt array_elements arg_list arg_list_nonempty
+%type <node> program global_decl func_decl param type stmt block_stmt var_decl_stmt assign_stmt expr_stmt if_stmt for_stmt for_init for_var_decl for_update while_stmt return_stmt break_stmt continue_stmt expr primary_expr lvalue call_expr array_literal
+%type <node_list> global_decl_list param_list param_list_nonempty stmt_list array_elements_opt array_elements arg_list arg_list_nonempty
 %type <call_kind> operation_name
 
 // Operator precedence and associativity
 %left OR
 %left AND
 %left EQ NE
-%left LT LE GT GE
+%nonassoc LT LE GT GE
 %left PLUS MINUS
 %left MUL DIV MOD
 %precedence NOT UMINUS
@@ -84,18 +89,28 @@ static SourceLoc make_loc(YYLTYPE loc) {
 %%
 
 // Grammar
-
-program : func_decl_list { imageflow_ast_root = ast_create_program($1, make_loc(@$));
-                            $$ = NULL; }
+program: global_decl_list { imageflow_ast_root = ast_create_program($1, make_loc(@$));
+                            $$ = NULL;}
         ;
-
-func_decl_list : func_decl{ $$ = ast_node_list_create($1); }
-               | func_decl_list func_decl{ $$ = ast_node_list_append($1, $2); }
-               ;
+            
+global_decl: func_decl { $$ = $1; }
+            | var_decl_stmt { $$ = $1;}
+            ;
+            
+global_decl_list: global_decl { $$ = ast_node_list_create($1); }
+                | global_decl_list global_decl { $$ = ast_node_list_append($1, $2); }
+                ;
 
 func_decl : FUNC IDENTIFIER LPAREN param_list RPAREN ARROW type block_stmt {
               $$ = ast_create_function_decl($2, $4, $7, $8, make_loc(@$));
           }
+          | FUNC IDENTIFIER LPAREN error RPAREN ARROW type block_stmt {
+                yyerrok;
+                free($2);
+                ast_free($7);
+                ast_free($8);
+                $$ = NULL; 
+            }
           | error block_stmt {
                 yyerrok;
                 ast_free($2);
@@ -183,11 +198,21 @@ expr_stmt : expr SEMICOLON { $$ = ast_create_expr_stmt($1, make_loc(@$)); }
 if_stmt : IF LPAREN expr RPAREN block_stmt { $$ = ast_create_if($3, $5, NULL, make_loc(@$)); }
         | IF LPAREN expr RPAREN block_stmt ELSE block_stmt { $$ = ast_create_if($3, $5, $7, make_loc(@$)); }
         | IF LPAREN expr RPAREN block_stmt ELSE if_stmt { $$ = ast_create_if($3, $5, $7, make_loc(@$)); }
+        | IF LPAREN error RPAREN block_stmt {
+            yyerrok;
+            ast_free($5);
+            $$ = NULL;
+        }
         ;
 
 for_stmt : FOR LPAREN for_init SEMICOLON expr SEMICOLON for_update RPAREN block_stmt {
              $$ = ast_create_for($3, $5, $7, $9, make_loc(@$));
          }
+         | FOR LPAREN error RPAREN block_stmt {
+            yyerrok;
+            ast_free($5);
+            $$ = NULL;
+        }
          ;
 
 for_init : for_var_decl { $$ = $1; }
@@ -209,6 +234,11 @@ for_update : lvalue ASSIGN expr { $$ = ast_create_assign($1, $3, make_loc(@$)); 
            ;
 
 while_stmt : WHILE LPAREN expr RPAREN block_stmt { $$ = ast_create_while($3, $5, make_loc(@$)); }
+            | WHILE LPAREN error RPAREN block_stmt {
+                yyerrok;
+                ast_free($5);
+                $$ = NULL;
+            }
            ;
 
 return_stmt : RETURN expr SEMICOLON { $$ = ast_create_return($2, make_loc(@$)); }

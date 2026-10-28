@@ -4,11 +4,14 @@
 #include <string.h>
 
 // Forward declarations
-static void pass1_collect_functions(AstNode *program, SemaContext *ctx);
+static void pass1_collect_declarations(AstNode *program, SemaContext *ctx);
+static void check_global_initializers(AstNode *program, SemaContext *ctx);
 static void pass2_check_functions(AstNode *program, SemaContext *ctx);
 static void check_function(AstNode *func, SemaContext *ctx);
 static void check_block(AstNode *block, SemaContext *ctx);
+static void check_block_statements(AstNode *block, SemaContext *ctx);
 static void check_statement(AstNode *stmt, SemaContext *ctx);
+static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx);
 static AstNode *check_expression(AstNode *expr, SemaContext *ctx);
 
 // Wrapper for function pointer passed to sema_builtins
@@ -29,8 +32,11 @@ int sema_check_program(AstNode *root) {
     ctx.current_func = NULL;
     ctx.loop_depth = 0;
 
-    // Register all function signatures in the global scope
-    pass1_collect_functions(root, &ctx);
+    // Register all function signatures and global variables in the global scope
+    pass1_collect_declarations(root, &ctx);
+
+    // Validate initializers of global variables
+    check_global_initializers(root, &ctx);
 
     // Type check and analyze function bodies & statements
     pass2_check_functions(root, &ctx);
@@ -39,19 +45,55 @@ int sema_check_program(AstNode *root) {
     return sema_error_count;
 }
 
-// Collect All Global Function Signatures
-static void pass1_collect_functions(AstNode *program, SemaContext *ctx) {
-    AstNodeList *item = program->as.program.functions;
+// Collect All Global Function Signatures and Global Variables
+static void pass1_collect_declarations(AstNode *program, SemaContext *ctx) {
+    AstNodeList *item = program->as.program.declarations;
     while (item != NULL) {
-        AstNode *func = item->node;
-        if (func && func->kind == AST_FUNCTION_DECL) {
-            const char *name = func->as.function_decl.name;
-            AstNode *ret_type = func->as.function_decl.return_type;
-            AstNodeList *params = func->as.function_decl.params;
+        AstNode *decl = item->node;
+        if (decl) {
+            if (decl->kind == AST_FUNCTION_DECL) {
+                const char *name = decl->as.function_decl.name;
+                AstNode *ret_type = decl->as.function_decl.return_type;
+                AstNodeList *params = decl->as.function_decl.params;
 
-            if (!symbol_insert_func(ctx->st, name, ret_type, params, func->loc)) {
-                sema_error_name(func->loc, "redefinition of function", name);
+                if (!symbol_insert_func(ctx->st, name, ret_type, params, decl->loc)) {
+                    sema_error_name(decl->loc, "redefinition of function", name);
+                }
+            } else if (decl->kind == AST_VAR_DECL) {
+                const char *name = decl->as.var_decl.name;
+                AstNode *declared_type = decl->as.var_decl.type;
+
+                if (!symbol_insert_var(ctx->st, name, declared_type, decl->loc)) {
+                    sema_error_name(decl->loc, "redefinition of variable in this scope", name);
+                }
             }
+        }
+        item = item->next;
+    }
+}
+
+// Check variable initializer type against declared type
+static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx) {
+    AstNode *declared_type = var_decl->as.var_decl.type;
+    AstNode *init = var_decl->as.var_decl.init_expr;
+
+    // If initialized, check that initializer matches declared type
+    if (init != NULL) {
+        AstNode *init_type = check_expression(init, ctx);
+        if (!is_error_type(init_type) && !types_match(declared_type, init_type)) {
+            sema_error_type(var_decl->loc, "variable initialization mismatch",
+                            get_type_name(declared_type), get_type_name(init_type));
+        }
+    }
+}
+
+// Validate initializers of global variables
+static void check_global_initializers(AstNode *program, SemaContext *ctx) {
+    AstNodeList *item = program->as.program.declarations;
+    while (item != NULL) {
+        AstNode *decl = item->node;
+        if (decl && decl->kind == AST_VAR_DECL) {
+            check_var_decl_init(decl, ctx);
         }
         item = item->next;
     }
@@ -59,11 +101,11 @@ static void pass1_collect_functions(AstNode *program, SemaContext *ctx) {
 
 // Analyze Function Bodies
 static void pass2_check_functions(AstNode *program, SemaContext *ctx) {
-    AstNodeList *item = program->as.program.functions;
+    AstNodeList *item = program->as.program.declarations;
     while (item != NULL) {
-        AstNode *func = item->node;
-        if (func && func->kind == AST_FUNCTION_DECL) {
-            check_function(func, ctx);
+        AstNode *decl = item->node;
+        if (decl && decl->kind == AST_FUNCTION_DECL) {
+            check_function(decl, ctx);
         }
         item = item->next;
     }
@@ -91,23 +133,27 @@ static void check_function(AstNode *func, SemaContext *ctx) {
 
     // Check statements in the function body
     if (func->as.function_decl.body) {
-        check_block(func->as.function_decl.body, ctx);
+        check_block_statements(func->as.function_decl.body, ctx);
     }
     scope_exit(ctx->st);
     ctx->current_func = NULL;
 }
 
-static void check_block(AstNode *block, SemaContext *ctx) {
+static void check_block_statements(AstNode *block, SemaContext *ctx) {
     if (!block || block->kind != AST_BLOCK) return;
-
-    scope_enter(ctx->st);
 
     AstNodeList *stmts = block->as.block.stmts;
     while (stmts != NULL) {
         check_statement(stmts->node, ctx);
         stmts = stmts->next;
     }
+}
 
+static void check_block(AstNode *block, SemaContext *ctx) {
+    if (!block || block->kind != AST_BLOCK) return;
+
+    scope_enter(ctx->st);
+    check_block_statements(block, ctx);
     scope_exit(ctx->st);
 }
 
@@ -123,16 +169,9 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
         case AST_VAR_DECL: {
             const char *name = stmt->as.var_decl.name;
             AstNode *declared_type = stmt->as.var_decl.type;
-            AstNode *init = stmt->as.var_decl.init_expr;
 
             // If initialized, check that initializer matches declared type
-            if (init != NULL) {
-                AstNode *init_type = check_expression(init, ctx);
-                if (!is_error_type(init_type) && !types_match(declared_type, init_type)) {
-                    sema_error_type(stmt->loc, "variable initialization mismatch",
-                                    get_type_name(declared_type), get_type_name(init_type));
-                }
-            }
+            check_var_decl_init(stmt, ctx);
 
             // Insert into the current scope
             if (!symbol_insert_var(ctx->st, name, declared_type, stmt->loc)) {
@@ -301,6 +340,10 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             const char *name = expr->as.lvalue_id.name;
             Symbol *sym = symbol_lookup(ctx->st, name);
             if (sym == NULL) {
+                sema_error_name(expr->loc, "use of undeclared variable", name);
+                return get_type_error();
+            }
+            if (sym->kind == SYMBOL_FUNC) {
                 sema_error_name(expr->loc, "use of undeclared variable", name);
                 return get_type_error();
             }
