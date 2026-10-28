@@ -48,9 +48,9 @@ void ast_node_list_free(AstNodeList *list) {
 }
 
 // Constructors
-AstNode *ast_create_program(AstNodeList *functions, SourceLoc loc) {
+AstNode *ast_create_program(AstNodeList *declarations, SourceLoc loc) {
     AstNode *node = allocate_node(AST_PROGRAM, loc);
-    node->as.program.functions = functions;
+    node->as.program.declarations = declarations;
     return node;
 }
 
@@ -246,7 +246,7 @@ void ast_free(AstNode *node) {
     if (!node) return;
     switch (node->kind) {
         case AST_PROGRAM:
-            ast_node_list_free(node->as.program.functions);
+            ast_node_list_free(node->as.program.declarations);
             break;
         case AST_FUNCTION_DECL:
             free(node->as.function_decl.name);
@@ -445,7 +445,7 @@ void ast_print(const AstNode *node, int indent) {
     switch (node->kind) {
         case AST_PROGRAM: {
             printf("Program (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
-            for (AstNodeList *l = node->as.program.functions; l; l = l->next) {
+            for (AstNodeList *l = node->as.program.declarations; l; l = l->next) {
                 ast_print(l->node, indent + 1);
             }
             break;

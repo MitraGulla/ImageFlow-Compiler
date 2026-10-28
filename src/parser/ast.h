@@ -145,7 +145,7 @@ typedef enum {
 // Specific AST Node Payload Structures
 
 typedef struct {
-    AstNodeList *functions;
+    AstNodeList *declarations;
 } AstProgram;
 
 typedef struct {
@@ -293,7 +293,7 @@ AstNodeList *ast_node_list_create(AstNode *node);
 AstNodeList *ast_node_list_append(AstNodeList *list, AstNode *node);
 void ast_node_list_free(AstNodeList *list);
 
-AstNode *ast_create_program(AstNodeList *functions, SourceLoc loc);
+AstNode *ast_create_program(AstNodeList *declarations, SourceLoc loc);
 AstNode *ast_create_function_decl(char *name, AstNodeList *params, AstNode *return_type, AstNode *body, SourceLoc loc);
 AstNode *ast_create_param(AstNode *type, char *name, SourceLoc loc);
 AstNode *ast_create_primitive_type(TypeKind kind, SourceLoc loc);
