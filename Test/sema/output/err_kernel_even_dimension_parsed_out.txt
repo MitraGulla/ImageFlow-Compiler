@@ -1,0 +1,26 @@
+Parsing and semantic analysis successful!
+
+Abstract Syntax Tree:
+Program (line 3, col 1):
+  FunctionDecl 'main' (line 3, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 3, col 21):
+        VarDecl 'k' (line 4, col 5):
+          Type:
+            Type: Kernel
+          Init:
+            KernelConstructor (line 4, col 16):
+              Matrix:
+                Array (line 4, col 23):
+                  Array (line 5, col 9):
+                    LiteralFloat: 1.000000 (line 5, col 10)
+                    LiteralFloat: 0.000000 (line 5, col 15)
+                  Array (line 6, col 9):
+                    LiteralFloat: 0.000000 (line 6, col 10)
+                    LiteralFloat: 1.000000 (line 6, col 15)
+        Return (line 8, col 5):
+          <void>

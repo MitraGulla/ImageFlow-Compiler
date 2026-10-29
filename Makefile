@@ -99,10 +99,10 @@ test_sema: $(BUILD_DIR)/sema_driver
 	@echo "Running semantic tests..."
 	@mkdir -p $(SEMA_OUTPUT_DIR)
 	@count=0; \
-	for file in $(SEMA_INPUT_DIR)/*.txt; do \
+	for file in $(SEMA_INPUT_DIR)/*.if; do \
 		if [ -f "$$file" ]; then \
-			name=$$(basename "$$file" .txt); \
-			echo "Running semantic analysis on $$name.txt"; \
+			name=$$(basename "$$file" .if); \
+			echo "Running semantic analysis on $$name.if"; \
 			./$(BUILD_DIR)/sema_driver \
 				"$$file" \
 				$(SEMA_OUTPUT_DIR)/$${name}_tokens_out.txt \

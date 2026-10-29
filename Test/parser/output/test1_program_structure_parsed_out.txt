@@ -1,1 +1,28 @@
-Parsing failed.
+Parsing successful!
+
+Abstract Syntax Tree:
+Program (line 2, col 1):
+  FunctionDecl 'init_system' (line 2, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 2, col 27):
+        Return (line 3, col 5):
+          <void>
+  FunctionDecl 'get_status' (line 7, col 1):
+    ReturnType:
+      Type: Bool
+    Parameters:
+      Param 'code':
+        Type: Int
+    Body:
+      Block (line 7, col 34):
+        Return (line 8, col 5):
+          LiteralBool: true (line 8, col 12)
+  VarDecl 'global_count' (line 13, col 1):
+    Type:
+      Type: Int
+    Init:
+      LiteralInt: 0 (line 13, col 20)

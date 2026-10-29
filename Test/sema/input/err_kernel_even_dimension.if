@@ -1,0 +1,10 @@
+// must have an odd number of rows and columns throws error on even dimensions
+
+func main() -> Void {
+    Kernel k = kernel([
+        [1.0, 0.0],
+        [0.0, 1.0]
+    ]);
+    return;
+}
+

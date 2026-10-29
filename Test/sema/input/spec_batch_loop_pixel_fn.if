@@ -1,0 +1,23 @@
+//Valid Test
+
+func normalize(Pixel p) -> Pixel {
+    return clamp(p * 1.1, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Array<Image> batch = [
+        load("a.png"),
+        load("b.png"),
+        load("c.png")
+    ];
+
+    for (Int i = 0; i < 3; i = i + 1) {
+        Image gray = grayscale(batch[i]);
+        batch[i] = map(gray, normalize);
+    }
+
+    save(batch[0], "a_out.png");
+    save(batch[1], "b_out.png");
+    save(batch[2], "c_out.png");
+}
+

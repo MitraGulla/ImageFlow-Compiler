@@ -1,0 +1,32 @@
+Parsing and semantic analysis successful!
+
+Abstract Syntax Tree:
+Program (line 3, col 1):
+  FunctionDecl 'main' (line 3, col 1):
+    ReturnType:
+      Type: Void
+    Parameters:
+      <none>
+    Body:
+      Block (line 3, col 21):
+        VarDecl 'a' (line 4, col 5):
+          Type:
+            Type: Float
+          Init:
+            LiteralFloat: 10.500000 (line 4, col 15)
+        VarDecl 'b' (line 5, col 5):
+          Type:
+            Type: Float
+          Init:
+            LiteralFloat: 3.200000 (line 5, col 15)
+        VarDecl 'rem' (line 6, col 5):
+          Type:
+            Type: Float
+          Init:
+            BinaryExpr '%' (line 6, col 17):
+              Left:
+                LValueId 'a' (line 6, col 17)
+              Right:
+                LValueId 'b' (line 6, col 21)
+        Return (line 7, col 5):
+          <void>

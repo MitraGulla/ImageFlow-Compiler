@@ -1,0 +1,9 @@
+// Floating-point modulo is not supported
+
+func main() -> Void {
+    Float a = 10.5;
+    Float b = 3.2;
+    Float rem = a % b; 
+    return;
+}
+
