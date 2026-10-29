@@ -1,0 +1,8 @@
+//blur(image, k) neighborhood size k must be a positive odd integer.Must throw fail for even k.
+
+func main() -> Void {
+    Image img = load("photo.png");
+    Image blurred = blur(img, 4);
+    return;
+}
+

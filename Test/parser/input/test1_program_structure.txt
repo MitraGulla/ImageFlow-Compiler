@@ -8,6 +8,6 @@ func get_status(Int code) -> Bool{
     return true;
 }
 
-// [invalid case] forces a failure of the top level 'program : func_decl_list' rule.
+// [valid case], forces a failure of the top level 'program : func_decl_list' rule.
 // global variables are not allowed outside a function.
 Int global_count = 0;

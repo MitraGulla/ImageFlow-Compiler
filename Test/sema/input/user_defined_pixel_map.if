@@ -1,0 +1,22 @@
+//Valid Test
+
+func brighten(Pixel p) -> Pixel {
+    return clamp(p * 1.25, 0.0, 255.0);
+}
+
+func invert(Pixel p) -> Pixel {
+    Pixel max_val = p * 0.0 + 255.0;
+    return max_val - p;
+}
+
+func main() -> Void {
+    Image img = load("photo.png");
+
+    // Apply pixel transformations via map
+    Image brightened = map(img, brighten);
+    Image inverted = map(brightened, invert);
+
+    save(inverted, "bright_inverted.png");
+    return;
+}
+
