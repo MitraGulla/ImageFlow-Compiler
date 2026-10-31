@@ -95,6 +95,15 @@ bool is_void(const AstNode *type) {
     return type->as.type.kind == TYPE_VOID;
 }
 
+bool contains_void_type(const AstNode *type) {
+    if (!type) return false;
+    if (is_void(type)) return true;
+    if (is_array(type)) {
+        return contains_void_type(type->as.type.element_type);
+    }
+    return false;
+}
+
 bool is_array(const AstNode *type) {
     if (!type || type->kind != AST_TYPE) return false;
     return type->as.type.kind == TYPE_ARRAY;
@@ -127,7 +136,40 @@ bool types_match(const AstNode *t1, const AstNode *t2) {
     return true;
 }
 
-static char type_name_buf[256];
+// Implicit type conversions
+bool can_implicitly_convert(const AstNode *from, const AstNode *to) {
+    if (!from || !to) return false;
+    if (is_error_type(from) || is_error_type(to)) return false;
+
+    // Identical types can always convert
+    if (types_match(from, to)) return true;
+
+    // Implicit conversions between numeric types (Int <-> Float)
+    if (is_numeric(from) && is_numeric(to)) return true;
+
+    // Implicit scalar conversion to Bool and Bool to numeric
+    if ((is_numeric(from) && is_bool(to)) || (is_bool(from) && is_numeric(to))) return true;
+
+    return false;
+}
+
+// Explicit type casts (type)expr - Scalar types only (Int, Float, Bool)
+bool can_explicitly_cast(const AstNode *from, const AstNode *to) {
+    if (!from || !to) return false;
+    if (is_error_type(from) || is_error_type(to)) return false;
+
+    if (types_match(from, to)) return true;
+
+    // Any scalar (Int, Float, Bool) can be cast to any scalar
+    if ((is_numeric(from) || is_bool(from)) && (is_numeric(to) || is_bool(to))) {
+        return true;
+    }
+
+    return false;
+}
+
+static char type_name_bufs[8][256];
+static int type_name_idx = 0;
 
 const char *get_type_name(const AstNode *type) {
     if (!type) return "<unknown>";
@@ -138,9 +180,10 @@ const char *get_type_name(const AstNode *type) {
     if (type->kind != AST_TYPE) return "<invalid>";
 
     if (type->as.type.kind == TYPE_ARRAY) {
-        snprintf(type_name_buf, sizeof(type_name_buf), "Array<%s>", 
-                 get_type_name(type->as.type.element_type));
-        return type_name_buf;
+        const char *inner = get_type_name(type->as.type.element_type);
+        char *buf = type_name_bufs[(type_name_idx++) % 8];
+        snprintf(buf, 256, "Array<%s>", inner);
+        return buf;
     }
 
     return ast_type_kind_to_string(type->as.type.kind);

@@ -14,6 +14,7 @@ bool is_pixel(const AstNode *type);
 bool is_kernel(const AstNode *type);
 bool is_void(const AstNode *type);
 bool is_array(const AstNode *type);
+bool contains_void_type(const AstNode *type);
 bool is_direction(const AstNode *type);
 bool is_boundary(const AstNode *type);
 
@@ -23,6 +24,10 @@ bool is_error_type(const AstNode *type);    // Invalid/Error type sentinel
 
 // Type comparison (e.g. Int == Int, Array<Pixel> == Array<Pixel>)
 bool types_match(const AstNode *t1, const AstNode *t2);
+
+// Type conversions
+bool can_implicitly_convert(const AstNode *from, const AstNode *to);
+bool can_explicitly_cast(const AstNode *from, const AstNode *to);
 
 // Printable type name for error messages
 const char *get_type_name(const AstNode *type);
