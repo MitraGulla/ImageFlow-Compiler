@@ -63,7 +63,8 @@ typedef enum {
     AST_ARRAY,
     AST_KERNEL_CONSTRUCTOR,
     AST_DIRECTION,
-    AST_BOUNDARY
+    AST_BOUNDARY,
+    AST_CAST
 } AstNodeKind;
 
 // Types
@@ -79,6 +80,18 @@ typedef enum {
     TYPE_ARRAY
 } TypeKind;
 
+// Assignment Operators
+typedef enum {
+    ASSIGN_PLAIN,
+    ASSIGN_ADD,
+    ASSIGN_SUB,
+    ASSIGN_MUL,
+    ASSIGN_DIV,
+    ASSIGN_AND,
+    ASSIGN_OR,
+    ASSIGN_XOR
+} AssignOp;
+
 // Binary Operators
 typedef enum {
     BINOP_ADD,
@@ -93,13 +106,20 @@ typedef enum {
     BINOP_GT,
     BINOP_GE,
     BINOP_AND,
-    BINOP_OR
+    BINOP_OR,
+    BINOP_BIT_AND,
+    BINOP_BIT_OR,
+    BINOP_BIT_XOR
 } BinaryOp;
 
 // Unary Operators
 typedef enum {
     UNOP_NEG,
-    UNOP_NOT
+    UNOP_NOT,
+    UNOP_PRE_INC,
+    UNOP_PRE_DEC,
+    UNOP_POST_INC,
+    UNOP_POST_DEC
 } UnaryOp;
 
 // Direction Constants
@@ -176,6 +196,7 @@ typedef struct {
 } AstVarDecl;
 
 typedef struct {
+    AssignOp op;
     AstNode *target;
     AstNode *value;
 } AstAssign;
@@ -239,6 +260,7 @@ typedef struct { bool value; } AstLiteralBool;
 
 typedef struct {
     AstNodeList *elements;
+    int size;
 } AstArray;
 
 typedef struct {
@@ -252,6 +274,11 @@ typedef struct {
 typedef struct {
     BoundaryMode mode;
 } AstBoundary;
+
+typedef struct {
+    AstNode *target_type;
+    AstNode *operand;
+} AstCast;
 
 // Main AST Node Structure
 struct AstNode {
@@ -283,6 +310,7 @@ struct AstNode {
         AstKernelConstructor kernel_constructor;
         AstDirection direction;
         AstBoundary boundary;
+        AstCast cast;
     } as;
 };
 
@@ -291,6 +319,7 @@ extern AstNode *imageflow_ast_root;
 // Helper functions
 AstNodeList *ast_node_list_create(AstNode *node);
 AstNodeList *ast_node_list_append(AstNodeList *list, AstNode *node);
+int ast_node_list_length(const AstNodeList *list);
 void ast_node_list_free(AstNodeList *list);
 
 AstNode *ast_create_program(AstNodeList *declarations, SourceLoc loc);
@@ -302,6 +331,7 @@ AstNode *ast_create_array_type(AstNode *element_type, SourceLoc loc);
 AstNode *ast_create_block(AstNodeList *stmts, SourceLoc loc);
 AstNode *ast_create_var_decl(AstNode *type, char *name, AstNode *init_expr, SourceLoc loc);
 AstNode *ast_create_assign(AstNode *target, AstNode *value, SourceLoc loc);
+AstNode *ast_create_assign_op(AssignOp op, AstNode *target, AstNode *value, SourceLoc loc);
 AstNode *ast_create_expr_stmt(AstNode *expr, SourceLoc loc);
 AstNode *ast_create_if(AstNode *cond, AstNode *then_block, AstNode *else_block, SourceLoc loc);
 AstNode *ast_create_for(AstNode *init, AstNode *cond, AstNode *update, AstNode *body, SourceLoc loc);
@@ -324,12 +354,14 @@ AstNode *ast_create_array(AstNodeList *elements, SourceLoc loc);
 AstNode *ast_create_kernel_constructor(AstNode *matrix, SourceLoc loc);
 AstNode *ast_create_direction(DirectionConst direction, SourceLoc loc);
 AstNode *ast_create_boundary(BoundaryMode mode, SourceLoc loc);
+AstNode *ast_create_cast(AstNode *target_type, AstNode *operand, SourceLoc loc);
 
 
 void ast_free(AstNode *node);
 void ast_print(const AstNode *node, int indent);
 
 const char *ast_type_kind_to_string(TypeKind kind);
+const char *ast_assign_op_to_string(AssignOp op);
 const char *ast_binary_op_to_string(BinaryOp op);
 const char *ast_unary_op_to_string(UnaryOp op);
 const char *ast_direction_to_string(DirectionConst dir);

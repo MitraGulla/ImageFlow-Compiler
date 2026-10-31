@@ -67,6 +67,10 @@ static SourceLoc make_loc(YYLTYPE loc) {
 
 %token PLUS "+" MINUS "-" MUL "*" DIV "/" MOD "%"
 %token ASSIGN "="
+%token ADD_ASSIGN "+=" SUB_ASSIGN "-=" MUL_ASSIGN "*=" DIV_ASSIGN "/="
+%token AND_ASSIGN "&=" OR_ASSIGN "|=" XOR_ASSIGN "^="
+%token PLUS_PLUS "++" MINUS_MINUS "--"
+%token BIT_AND "&" BIT_OR "|" BIT_XOR "^"
 %token LT "<" GT ">" LE "<=" GE ">=" EQ "==" NE "!="
 %token AND "&&" OR "||" NOT "!"
 %token ARROW "->"
@@ -78,11 +82,15 @@ static SourceLoc make_loc(YYLTYPE loc) {
 // Operator precedence and associativity
 %left OR
 %left AND
+%left BIT_OR
+%left BIT_XOR
+%left BIT_AND
 %left EQ NE
 %nonassoc LT LE GT GE
 %left PLUS MINUS
 %left MUL DIV MOD
-%precedence NOT UMINUS
+%precedence NOT UMINUS PREFIX
+%precedence PLUS_PLUS MINUS_MINUS
 
 %start program
 
@@ -190,6 +198,13 @@ var_decl_stmt : type IDENTIFIER ASSIGN expr SEMICOLON {
               ;
 
 assign_stmt : lvalue ASSIGN expr SEMICOLON { $$ = ast_create_assign($1, $3, make_loc(@$)); }
+            | lvalue ADD_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_ADD, $1, $3, make_loc(@$)); }
+            | lvalue SUB_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_SUB, $1, $3, make_loc(@$)); }
+            | lvalue MUL_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_MUL, $1, $3, make_loc(@$)); }
+            | lvalue DIV_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_DIV, $1, $3, make_loc(@$)); }
+            | lvalue AND_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_AND, $1, $3, make_loc(@$)); }
+            | lvalue OR_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_OR, $1, $3, make_loc(@$)); }
+            | lvalue XOR_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_XOR, $1, $3, make_loc(@$)); }
             ;
 
 expr_stmt : expr SEMICOLON { $$ = ast_create_expr_stmt($1, make_loc(@$)); }
@@ -229,6 +244,13 @@ for_var_decl : type IDENTIFIER ASSIGN expr {
              ;
 
 for_update : lvalue ASSIGN expr { $$ = ast_create_assign($1, $3, make_loc(@$)); }
+           | lvalue ADD_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_ADD, $1, $3, make_loc(@$)); }
+           | lvalue SUB_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_SUB, $1, $3, make_loc(@$)); }
+           | lvalue MUL_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_MUL, $1, $3, make_loc(@$)); }
+           | lvalue DIV_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_DIV, $1, $3, make_loc(@$)); }
+           | lvalue AND_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_AND, $1, $3, make_loc(@$)); }
+           | lvalue OR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_OR, $1, $3, make_loc(@$)); }
+           | lvalue XOR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_XOR, $1, $3, make_loc(@$)); }
            | expr { $$ = $1; }
            | %empty { $$ = NULL; }
            ;
@@ -254,6 +276,9 @@ continue_stmt : CONTINUE SEMICOLON { $$ = ast_create_continue(make_loc(@$)); }
 
 expr : expr OR expr { $$ = ast_create_binary_expr(BINOP_OR, $1, $3, make_loc(@$)); }
      | expr AND expr { $$ = ast_create_binary_expr(BINOP_AND, $1, $3, make_loc(@$)); }
+     | expr BIT_OR expr { $$ = ast_create_binary_expr(BINOP_BIT_OR, $1, $3, make_loc(@$)); }
+     | expr BIT_XOR expr { $$ = ast_create_binary_expr(BINOP_BIT_XOR, $1, $3, make_loc(@$)); }
+     | expr BIT_AND expr { $$ = ast_create_binary_expr(BINOP_BIT_AND, $1, $3, make_loc(@$)); }
      | expr EQ expr { $$ = ast_create_binary_expr(BINOP_EQ, $1, $3, make_loc(@$)); }
      | expr NE expr { $$ = ast_create_binary_expr(BINOP_NE, $1, $3, make_loc(@$)); }
      | expr LT expr { $$ = ast_create_binary_expr(BINOP_LT, $1, $3, make_loc(@$)); }
@@ -267,6 +292,11 @@ expr : expr OR expr { $$ = ast_create_binary_expr(BINOP_OR, $1, $3, make_loc(@$)
      | expr MOD expr { $$ = ast_create_binary_expr(BINOP_MOD, $1, $3, make_loc(@$)); }
      | NOT expr { $$ = ast_create_unary_expr(UNOP_NOT, $2, make_loc(@$)); }
      | MINUS expr %prec UMINUS { $$ = ast_create_unary_expr(UNOP_NEG, $2, make_loc(@$));}
+     | LPAREN type RPAREN expr %prec UMINUS { $$ = ast_create_cast($2, $4, make_loc(@$)); }
+     | PLUS_PLUS expr %prec PREFIX { $$ = ast_create_unary_expr(UNOP_PRE_INC, $2, make_loc(@$)); }
+     | MINUS_MINUS expr %prec PREFIX { $$ = ast_create_unary_expr(UNOP_PRE_DEC, $2, make_loc(@$)); }
+     | expr PLUS_PLUS { $$ = ast_create_unary_expr(UNOP_POST_INC, $1, make_loc(@$)); }
+     | expr MINUS_MINUS { $$ = ast_create_unary_expr(UNOP_POST_DEC, $1, make_loc(@$)); }
      | primary_expr { $$ = $1; }
      ;
 
