@@ -32,7 +32,7 @@ bool can_explicitly_cast(const AstNode *from, const AstNode *to);
 // Printable type name for error messages
 const char *get_type_name(const AstNode *type);
 
-// Type factories for expression inference
+// Creaet Types for expression inference
 AstNode *get_type_int(void);
 AstNode *get_type_float(void);
 AstNode *get_type_bool(void);
@@ -45,5 +45,6 @@ AstNode *get_type_direction(void);
 AstNode *get_type_boundary(void);
 AstNode *get_type_error(void);
 AstNode *create_array_type(AstNode *element_type);
+AstNode *clone_type_node(const AstNode *type);
 
 #endif

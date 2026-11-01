@@ -261,7 +261,82 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         }
         return get_type_image();
     }
-    
+
+    // 14. Gray: (Int) -> Pixel
+    if (kind == CALL_GRAY) {
+        if (num_args != 1) {
+            sema_error(call_node->loc, "Gray() expects exactly 1 argument (Int)");
+            return get_type_pixel();
+        }
+        AstNode *t = check_expr(args->node, ctx);
+        if (!is_error_type(t)) {
+            if (!can_implicitly_convert(t, get_type_int())) {
+                sema_error_type(call_node->loc, "Gray() argument must be Int", "Int", get_type_name(t));
+            } else if (!types_match(t, get_type_int())) {
+                args->node = ast_create_cast(get_type_int(), args->node, args->node->loc);
+            }
+        }
+        return get_type_pixel();
+    }
+
+    // 15. RGB: (Int, Int, Int) -> Pixel
+    if (kind == CALL_RGB) {
+        if (num_args != 3) {
+            sema_error(call_node->loc, "RGB() expects exactly 3 arguments (Int, Int, Int)");
+            return get_type_pixel();
+        }
+        AstNodeList *curr = args;
+        while (curr != NULL) {
+            AstNode *t = check_expr(curr->node, ctx);
+            if (!is_error_type(t)) {
+                if (!can_implicitly_convert(t, get_type_int())) {
+                    sema_error_type(call_node->loc, "RGB() arguments must be Int", "Int", get_type_name(t));
+                } else if (!types_match(t, get_type_int())) {
+                    curr->node = ast_create_cast(get_type_int(), curr->node, curr->node->loc);
+                }
+            }
+            curr = curr->next;
+        }
+        return get_type_pixel();
+    }
+
+    // 16. GrayF: (Float) -> Pixel
+    if (kind == CALL_GRAY_F) {
+        if (num_args != 1) {
+            sema_error(call_node->loc, "GrayF() expects exactly 1 argument (Float)");
+            return get_type_pixel();
+        }
+        AstNode *t = check_expr(args->node, ctx);
+        if (!is_error_type(t)) {
+            if (!can_implicitly_convert(t, get_type_float())) {
+                sema_error_type(call_node->loc, "GrayF() argument must be Float", "Float", get_type_name(t));
+            } else if (!types_match(t, get_type_float())) {
+                args->node = ast_create_cast(get_type_float(), args->node, args->node->loc);
+            }
+        }
+        return get_type_pixel();
+    }
+
+    // 17. RGBF: (Float, Float, Float) -> Pixel
+    if (kind == CALL_RGB_F) {
+        if (num_args != 3) {
+            sema_error(call_node->loc, "RGBF() expects exactly 3 arguments (Float, Float, Float)");
+            return get_type_pixel();
+        }
+        AstNodeList *curr = args;
+        while (curr != NULL) {
+            AstNode *t = check_expr(curr->node, ctx);
+            if (!is_error_type(t)) {
+                if (!can_implicitly_convert(t, get_type_float())) {
+                    sema_error_type(call_node->loc, "RGBF() arguments must be Float", "Float", get_type_name(t));
+                } else if (!types_match(t, get_type_float())) {
+                    curr->node = ast_create_cast(get_type_float(), curr->node, curr->node->loc);
+                }
+            }
+            curr = curr->next;
+        }
+        return get_type_pixel();
+    }
 
     return get_type_image();
 }

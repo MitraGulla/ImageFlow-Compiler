@@ -224,3 +224,12 @@ AstNode *get_type_void(void) {
 AstNode *create_array_type(AstNode *element_type) {
     return ast_create_array_type(element_type, dummy_loc);
 }
+
+AstNode *clone_type_node(const AstNode *type) {
+    if (!type) return NULL;
+    if (type->kind != AST_TYPE) return NULL;
+    if (type->as.type.kind == TYPE_ARRAY) {
+        return create_array_type(clone_type_node(type->as.type.element_type));
+    }
+    return ast_create_primitive_type(type->as.type.kind, type->loc);
+}
