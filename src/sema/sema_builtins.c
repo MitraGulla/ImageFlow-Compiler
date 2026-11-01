@@ -1,4 +1,5 @@
 #include "sema_builtins.h"
+#include "sema.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,7 @@ static AstNode *get_arg(AstNodeList *args, int index) {
 
 
 // Check Built-in Operation Calls
-AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, void *ctx) {
+AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, SemaContext *ctx) {
     if (!call_node || call_node->kind != AST_CALL) {
         return get_type_error();
     }
@@ -147,7 +148,17 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, void
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
         AstNode *t2 = check_expr(get_arg(args, 1), ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
-        if (!is_error_type(t2) && !is_int(t2)) sema_error_type(call_node->loc, "2nd argument must be Int", "Int", get_type_name(t2));
+        if (!is_error_type(t2) && !is_int(t2)) {
+            sema_error_type(call_node->loc, "2nd argument must be Int", "Int", get_type_name(t2));
+        } else if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER) {
+            AstNode *k_arg = get_arg(args, 1);
+            if (k_arg && k_arg->kind == AST_LITERAL_INT) {
+                int k_val = k_arg->as.literal_int.value;
+                if (k_val <= 0 || k_val % 2 == 0) {
+                    sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
+                }
+            }
+        }
         return get_type_image();
     }
 
@@ -230,8 +241,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, void
         if (fn_arg && fn_arg->kind == AST_LVALUE_ID) {
             const char *fn_name = fn_arg->as.lvalue_id.name;
             // Lookup function in symbol table
-            SymbolTable *st = (SymbolTable *)ctx; // Passed context
-            Symbol *fn_sym = symbol_lookup(st, fn_name);
+            Symbol *fn_sym = symbol_lookup(ctx->st, fn_name);
             if (!fn_sym || fn_sym->kind != SYMBOL_FUNC) {
                 sema_error_name(fn_arg->loc, "map() 2nd argument must be a declared function", fn_name);
             } else {
@@ -251,14 +261,89 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, void
         }
         return get_type_image();
     }
-    
+
+    // 14. Gray: (Int) -> Pixel
+    if (kind == CALL_GRAY) {
+        if (num_args != 1) {
+            sema_error(call_node->loc, "Gray() expects exactly 1 argument (Int)");
+            return get_type_pixel();
+        }
+        AstNode *t = check_expr(args->node, ctx);
+        if (!is_error_type(t)) {
+            if (!can_implicitly_convert(t, get_type_int())) {
+                sema_error_type(call_node->loc, "Gray() argument must be Int", "Int", get_type_name(t));
+            } else if (!types_match(t, get_type_int())) {
+                args->node = ast_create_cast(get_type_int(), args->node, args->node->loc);
+            }
+        }
+        return get_type_pixel();
+    }
+
+    // 15. RGB: (Int, Int, Int) -> Pixel
+    if (kind == CALL_RGB) {
+        if (num_args != 3) {
+            sema_error(call_node->loc, "RGB() expects exactly 3 arguments (Int, Int, Int)");
+            return get_type_pixel();
+        }
+        AstNodeList *curr = args;
+        while (curr != NULL) {
+            AstNode *t = check_expr(curr->node, ctx);
+            if (!is_error_type(t)) {
+                if (!can_implicitly_convert(t, get_type_int())) {
+                    sema_error_type(call_node->loc, "RGB() arguments must be Int", "Int", get_type_name(t));
+                } else if (!types_match(t, get_type_int())) {
+                    curr->node = ast_create_cast(get_type_int(), curr->node, curr->node->loc);
+                }
+            }
+            curr = curr->next;
+        }
+        return get_type_pixel();
+    }
+
+    // 16. GrayF: (Float) -> Pixel
+    if (kind == CALL_GRAY_F) {
+        if (num_args != 1) {
+            sema_error(call_node->loc, "GrayF() expects exactly 1 argument (Float)");
+            return get_type_pixel();
+        }
+        AstNode *t = check_expr(args->node, ctx);
+        if (!is_error_type(t)) {
+            if (!can_implicitly_convert(t, get_type_float())) {
+                sema_error_type(call_node->loc, "GrayF() argument must be Float", "Float", get_type_name(t));
+            } else if (!types_match(t, get_type_float())) {
+                args->node = ast_create_cast(get_type_float(), args->node, args->node->loc);
+            }
+        }
+        return get_type_pixel();
+    }
+
+    // 17. RGBF: (Float, Float, Float) -> Pixel
+    if (kind == CALL_RGB_F) {
+        if (num_args != 3) {
+            sema_error(call_node->loc, "RGBF() expects exactly 3 arguments (Float, Float, Float)");
+            return get_type_pixel();
+        }
+        AstNodeList *curr = args;
+        while (curr != NULL) {
+            AstNode *t = check_expr(curr->node, ctx);
+            if (!is_error_type(t)) {
+                if (!can_implicitly_convert(t, get_type_float())) {
+                    sema_error_type(call_node->loc, "RGBF() arguments must be Float", "Float", get_type_name(t));
+                } else if (!types_match(t, get_type_float())) {
+                    curr->node = ast_create_cast(get_type_float(), curr->node, curr->node->loc);
+                }
+            }
+            curr = curr->next;
+        }
+        return get_type_pixel();
+    }
 
     return get_type_image();
 }
 
 
 // Check Kernel([[...]]) constructor
-AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_expr, void *ctx) {
+AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_expr, SemaContext *ctx) {
     if (!kernel_node || kernel_node->kind != AST_KERNEL_CONSTRUCTOR) {
         return get_type_error();
     }
@@ -310,6 +395,10 @@ AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_ex
 
         row_idx++;
         rows = rows->next;
+    }
+
+    if (row_idx % 2 == 0 || expected_cols % 2 == 0) {
+        sema_error(kernel_node->loc, "Kernel dimensions must be odd numbers (e.g. 3x3, 5x5)");
     }
 
     return get_type_kernel();

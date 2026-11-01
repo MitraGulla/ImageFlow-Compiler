@@ -38,6 +38,15 @@ AstNodeList *ast_node_list_append(AstNodeList *list, AstNode *node) {
     return list;
 }
 
+int ast_node_list_length(const AstNodeList *list) {
+    int len = 0;
+    while (list != NULL) {
+        len++;
+        list = list->next;
+    }
+    return len;
+}
+
 void ast_node_list_free(AstNodeList *list) {
     while (list) {
         AstNodeList *next = list->next;
@@ -99,7 +108,12 @@ AstNode *ast_create_var_decl(AstNode *type, char *name, AstNode *init_expr, Sour
 }
 
 AstNode *ast_create_assign(AstNode *target, AstNode *value, SourceLoc loc) {
+    return ast_create_assign_op(ASSIGN_PLAIN, target, value, loc);
+}
+
+AstNode *ast_create_assign_op(AssignOp op, AstNode *target, AstNode *value, SourceLoc loc) {
     AstNode *node = allocate_node(AST_ASSIGN, loc);
+    node->as.assign.op = op;
     node->as.assign.target = target;
     node->as.assign.value = value;
     return node;
@@ -220,6 +234,7 @@ AstNode *ast_create_literal_bool(bool value, SourceLoc loc) {
 AstNode *ast_create_array(AstNodeList *elements, SourceLoc loc) {
     AstNode *node = allocate_node(AST_ARRAY, loc);
     node->as.array.elements = elements;
+    node->as.array.size = ast_node_list_length(elements);
     return node;
 }
 
@@ -238,6 +253,13 @@ AstNode *ast_create_direction(DirectionConst direction, SourceLoc loc) {
 AstNode *ast_create_boundary(BoundaryMode mode, SourceLoc loc) {
     AstNode *node = allocate_node(AST_BOUNDARY, loc);
     node->as.boundary.mode = mode;
+    return node;
+}
+
+AstNode *ast_create_cast(AstNode *target_type, AstNode *operand, SourceLoc loc) {
+    AstNode *node = allocate_node(AST_CAST, loc);
+    node->as.cast.target_type = target_type;
+    node->as.cast.operand = operand;
     return node;
 }
 
@@ -335,6 +357,10 @@ void ast_free(AstNode *node) {
         case AST_DIRECTION:
         case AST_BOUNDARY:
             break;
+        case AST_CAST:
+            ast_free(node->as.cast.target_type);
+            ast_free(node->as.cast.operand);
+            break;
     }
     free(node);
 }
@@ -354,6 +380,20 @@ const char *ast_type_kind_to_string(TypeKind kind) {
     }
 }
 
+const char *ast_assign_op_to_string(AssignOp op) {
+    switch (op) {
+        case ASSIGN_PLAIN: return "=";
+        case ASSIGN_ADD: return "+=";
+        case ASSIGN_SUB: return "-=";
+        case ASSIGN_MUL: return "*=";
+        case ASSIGN_DIV: return "/=";
+        case ASSIGN_AND: return "&=";
+        case ASSIGN_OR: return "|=";
+        case ASSIGN_XOR: return "^=";
+        default: return "UnknownAssignOp";
+    }
+}
+
 const char *ast_binary_op_to_string(BinaryOp op) {
     switch (op) {
         case BINOP_ADD: return "+";
@@ -369,6 +409,9 @@ const char *ast_binary_op_to_string(BinaryOp op) {
         case BINOP_GE: return ">=";
         case BINOP_AND: return "&&";
         case BINOP_OR: return "||";
+        case BINOP_BIT_AND: return "&";
+        case BINOP_BIT_OR: return "|";
+        case BINOP_BIT_XOR: return "^";
         default: return "UnknownOp";
     }
 }
@@ -377,6 +420,10 @@ const char *ast_unary_op_to_string(UnaryOp op) {
     switch (op) {
         case UNOP_NEG: return "-";
         case UNOP_NOT: return "!";
+        case UNOP_PRE_INC: return "++ (pre)";
+        case UNOP_PRE_DEC: return "-- (pre)";
+        case UNOP_POST_INC: return "++ (post)";
+        case UNOP_POST_DEC: return "-- (post)";
         default: return "UnknownUnaryOp";
     }
 }
@@ -423,6 +470,10 @@ const char *ast_call_kind_to_string(CallKind kind) {
         case CALL_CONVOLVE: return "convolve";
         case CALL_CLAMP: return "clamp";
         case CALL_MAP: return "map";
+        case CALL_GRAY: return "Gray";
+        case CALL_RGB: return "RGB";
+        case CALL_GRAY_F: return "GrayF";
+        case CALL_RGB_F: return "RGBF";
         default: return "UnknownCallKind";
     }
 }
@@ -513,7 +564,13 @@ void ast_print(const AstNode *node, int indent) {
             break;
         }
         case AST_ASSIGN: {
-            printf("Assign (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            if (node->as.assign.op == ASSIGN_PLAIN) {
+                printf("Assign (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            } else {
+                printf("Assign '%s' (line %d, col %d):\n", 
+                       ast_assign_op_to_string(node->as.assign.op),
+                       node->loc.first_line, node->loc.first_column);
+            }
             print_indent(indent + 1);
             printf("Target:\n");
             ast_print(node->as.assign.target, indent + 2);
@@ -686,6 +743,16 @@ void ast_print(const AstNode *node, int indent) {
         case AST_BOUNDARY: {
             printf("Boundary: %s (line %d, col %d)\n", 
                    ast_boundary_to_string(node->as.boundary.mode), node->loc.first_line, node->loc.first_column);
+            break;
+        }
+        case AST_CAST: {
+            printf("Cast (line %d, col %d):\n", node->loc.first_line, node->loc.first_column);
+            print_indent(indent + 1);
+            printf("TargetType:\n");
+            ast_print(node->as.cast.target_type, indent + 2);
+            print_indent(indent + 1);
+            printf("Operand:\n");
+            ast_print(node->as.cast.operand, indent + 2);
             break;
         }
     }

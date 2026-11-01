@@ -110,6 +110,15 @@
         return "CLAMP";
     case MAP:
         return "MAP";
+
+    case GRAY:
+        return "GRAY";
+    case RGB:
+        return "RGB";
+    case GRAY_F:
+        return "GRAY_F";
+    case RGB_F:
+        return "RGB_F";
     
 
 
@@ -144,6 +153,30 @@
         return "MOD";
     case ASSIGN:
         return "ASSIGN";
+    case ADD_ASSIGN:
+        return "ADD_ASSIGN";
+    case SUB_ASSIGN:
+        return "SUB_ASSIGN";
+    case MUL_ASSIGN:
+        return "MUL_ASSIGN";
+    case DIV_ASSIGN:
+        return "DIV_ASSIGN";
+    case AND_ASSIGN:
+        return "AND_ASSIGN";
+    case OR_ASSIGN:
+        return "OR_ASSIGN";
+    case XOR_ASSIGN:
+        return "XOR_ASSIGN";
+    case PLUS_PLUS:
+        return "PLUS_PLUS";
+    case MINUS_MINUS:
+        return "MINUS_MINUS";
+    case BIT_AND:
+        return "BIT_AND";
+    case BIT_OR:
+        return "BIT_OR";
+    case BIT_XOR:
+        return "BIT_XOR";
 
     case LT:
         return "LT";
@@ -248,6 +281,11 @@ BOOLEAN     true|false
 "clamp"             {update_position(); print_match(CLAMP, yytext); return CLAMP;}
 "map"               {update_position(); print_match(MAP, yytext); return MAP;}
 
+"Gray"              {update_position(); print_match(GRAY, yytext); return GRAY;}
+"RGB"               {update_position(); print_match(RGB, yytext); return RGB;}
+"GrayF"             {update_position(); print_match(GRAY_F, yytext); return GRAY_F;}
+"RGBF"              {update_position(); print_match(RGB_F, yytext); return RGB_F;}
+
 
 "HORIZONTAL"        {update_position(); print_match(HORIZONTAL_DIR, yytext); return HORIZONTAL_DIR;}
 "VERTICAL"          {update_position(); print_match(VERTICAL_DIR, yytext); return VERTICAL_DIR;}
@@ -301,12 +339,26 @@ BOOLEAN     true|false
 "||"        {update_position(); print_match(OR, yytext); return OR;}
 "->"        {update_position(); print_match(ARROW, yytext); return ARROW;}
 
+"++"        {update_position(); print_match(PLUS_PLUS, yytext); return PLUS_PLUS;}
+"--"        {update_position(); print_match(MINUS_MINUS, yytext); return MINUS_MINUS;}
+"+="        {update_position(); print_match(ADD_ASSIGN, yytext); return ADD_ASSIGN;}
+"-="        {update_position(); print_match(SUB_ASSIGN, yytext); return SUB_ASSIGN;}
+"*="        {update_position(); print_match(MUL_ASSIGN, yytext); return MUL_ASSIGN;}
+"/="        {update_position(); print_match(DIV_ASSIGN, yytext); return DIV_ASSIGN;}
+"&="        {update_position(); print_match(AND_ASSIGN, yytext); return AND_ASSIGN;}
+"|="        {update_position(); print_match(OR_ASSIGN, yytext); return OR_ASSIGN;}
+"^="        {update_position(); print_match(XOR_ASSIGN, yytext); return XOR_ASSIGN;}
+
 "="         {update_position(); print_match(ASSIGN, yytext); return ASSIGN;}
 "+"         {update_position(); print_match(PLUS, yytext); return PLUS;}
 "-"         {update_position(); print_match(MINUS, yytext); return MINUS;}
 "*"         {update_position(); print_match(MUL, yytext); return MUL;}
 "/"         {update_position(); print_match(DIV, yytext); return DIV;}
 "%"         {update_position(); print_match(MOD, yytext); return MOD;}
+
+"&"         {update_position(); print_match(BIT_AND, yytext); return BIT_AND;}
+"|"         {update_position(); print_match(BIT_OR, yytext); return BIT_OR;}
+"^"         {update_position(); print_match(BIT_XOR, yytext); return BIT_XOR;}
 
 "<"         {update_position(); print_match(LT, yytext); return LT;}
 ">"         {update_position(); print_match(GT, yytext); return GT;}

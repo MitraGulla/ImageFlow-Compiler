@@ -55,6 +55,12 @@ typedef enum {
     CLAMP,
     MAP,
 
+    /* Pixel constructors */
+    GRAY,
+    RGB,
+    GRAY_F,
+    RGB_F,
+
 
     /* Directions */
     HORIZONTAL_DIR,
@@ -76,6 +82,20 @@ typedef enum {
     MOD,
 
     ASSIGN,
+    ADD_ASSIGN,
+    SUB_ASSIGN,
+    MUL_ASSIGN,
+    DIV_ASSIGN,
+    AND_ASSIGN,
+    OR_ASSIGN,
+    XOR_ASSIGN,
+
+    PLUS_PLUS,
+    MINUS_MINUS,
+
+    BIT_AND,
+    BIT_OR,
+    BIT_XOR,
 
     /* Comparison operators */
     LT,
@@ -197,6 +217,15 @@ static const char *token_name(int token)
         return "CLAMP";
     case MAP:
         return "MAP";
+
+    case GRAY:
+        return "GRAY";
+    case RGB:
+        return "RGB";
+    case GRAY_F:
+        return "GRAY_F";
+    case RGB_F:
+        return "RGB_F";
     
 
 
@@ -231,6 +260,30 @@ static const char *token_name(int token)
         return "MOD";
     case ASSIGN:
         return "ASSIGN";
+    case ADD_ASSIGN:
+        return "ADD_ASSIGN";
+    case SUB_ASSIGN:
+        return "SUB_ASSIGN";
+    case MUL_ASSIGN:
+        return "MUL_ASSIGN";
+    case DIV_ASSIGN:
+        return "DIV_ASSIGN";
+    case AND_ASSIGN:
+        return "AND_ASSIGN";
+    case OR_ASSIGN:
+        return "OR_ASSIGN";
+    case XOR_ASSIGN:
+        return "XOR_ASSIGN";
+    case PLUS_PLUS:
+        return "PLUS_PLUS";
+    case MINUS_MINUS:
+        return "MINUS_MINUS";
+    case BIT_AND:
+        return "BIT_AND";
+    case BIT_OR:
+        return "BIT_OR";
+    case BIT_XOR:
+        return "BIT_XOR";
 
     case LT:
         return "LT";
