@@ -1,0 +1,52 @@
+// invalid_array: feature test bundle, executed case-by-case by run_semantic_suite.py.
+
+// Testing heterogeneous array elements.
+func test_mixed_array_elements() -> Void {
+    Array<Int> arr = [1, 2, "three", 4];
+    return;
+}
+
+// Testing array index must be Int.
+func test_array_index_type() -> Void {
+    Array<Int> arr = [10, 20, 30];
+    Int val = arr["first"];
+    return;
+}
+
+// Testing nested array rows must have the same element type.
+func test_nested_array_row_type() -> Void {
+    Array<Array<Int>> values = [[1, 2], [3.0, 4.0]];
+    return;
+}
+
+// Testing nested array assignment types.
+func test_nested_array_assignment() -> Void {
+    Array<Array<Int>> values = [[1, 2], [3, 4]];
+    values[0][1] = "wrong";
+    return;
+}
+
+// Testing indexing is only defined for Array and Image values.
+func test_invalid_index_target() -> Void {
+    Int scalar = 10;
+    Int value = scalar[0];
+    return;
+}
+
+
+// Testing empty array element type inference.
+func test_empty_array_inference() -> Void {
+    Array<Int> values = [];
+    return;
+}
+
+// Testing nested arrays with different row lengths.
+func test_ragged_arrays() -> Void {
+    Array<Array<Int>> rows = [[1], [2, 3]];
+    Int value = rows[1][1];
+    return;
+}
+
+func main() -> Void {
+    return;
+}

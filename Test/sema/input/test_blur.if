@@ -1,4 +1,4 @@
-//blur(image, k) neighborhood size k must be a positive odd integer.Must throw fail for even k.
+//Testing blur()
 
 func main() -> Void {
     Image img = load("photo.png");

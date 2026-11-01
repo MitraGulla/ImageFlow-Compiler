@@ -1,0 +1,50 @@
+//Testing Bitwise operators
+
+// Testing bitwise_and (&).
+func test_bitwise_and() -> Void {
+    Int a = 12;
+    Int b = 10;
+    Int c = a & b;
+    return;
+}
+
+// Testing bitwise_or (|).
+func test_bitwise_or() -> Void {
+    Int a = 12;
+    Int b = 10;
+    Int c = a | b;
+    return;
+}
+
+// Testing bitwise_xor (^).
+func test_bitwise_xor() -> Void {
+    Int a = 12;
+    Int b = 10;
+    Int c = a ^ b;
+    return;
+}
+
+// Testing bitwise_not (!).
+func test_bitwise_not() -> Void {
+    Int a = 12;
+    Int b = !a;
+    return;
+}
+
+// Testing left_shift (<<).
+func test_left_shift() -> Void {
+    Int a = 1;
+    Int b = a << 3;
+    return;
+}
+
+// Testing right_shift (>>).
+func test_right_shift() -> Void {
+    Int a = 16;
+    Int b = a >> 2;
+    return;
+}
+
+func main() -> Void {
+    return;
+}

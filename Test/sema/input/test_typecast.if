@@ -1,0 +1,61 @@
+// Testing typecast
+
+// Testing int-to-Float cast.
+func test_int_to_float_cast() -> Void {
+    Int a = 42;
+    Float f = (Float)a;
+    return;
+}
+
+// Testing float-to-Int cast.
+func test_float_to_int_cast() -> Void {
+    Float f = 42.75;
+    Int a = (Int)f;
+    return;
+}
+
+// Testing int-to-Bool cast.
+func test_int_to_bool_cast() -> Void {
+    Int a = 1;
+    Bool b = (Bool)a;
+    return;
+}
+
+// Testing bool-to-Int cast.
+func test_bool_to_int_cast() -> Void {
+    Bool b = true;
+    Int a = (Int)b;
+    return;
+}
+
+// Testing int-to-String cast.(Invalid)
+func test_int_to_string_cast() -> Void {
+    Int a = 100;
+    String s = (String)a;
+    return;
+}
+
+// Testing float-to-Pixel cast.(Invalid)
+func test_float_to_pixel_cast() -> Void {
+    Float v = 128.0;
+    Pixel p = (Pixel)v;
+    return;
+}
+
+// Testing pixel-to-Float cast.(Invalid)
+func test_pixel_to_float_cast() -> Void {
+    Pixel p;
+    Float f = (Float)p;
+    return;
+}
+
+// Testing array-to-Image cast.(Invalid)
+func test_array_to_image_cast() -> Void {
+    Array<Float> arr = [1.0, 2.0, 3.0];
+    Image img = (Image)arr;
+    return;
+}
+
+func main() -> Void {
+    return;
+}
