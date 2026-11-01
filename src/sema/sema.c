@@ -14,10 +14,6 @@ static void check_statement(AstNode *stmt, SemaContext *ctx);
 static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx);
 static AstNode *check_expression(AstNode *expr, SemaContext *ctx);
 
-// Wrapper for function pointer passed to sema_builtins
-static AstNode *check_expr_wrapper(AstNode *expr, void *ctx) {
-    return check_expression(expr, (SemaContext *)ctx);
-}
 
 // Main entry point
 int sema_check_program(AstNode *root) {
@@ -63,7 +59,9 @@ static void pass1_collect_declarations(AstNode *program, SemaContext *ctx) {
                 const char *name = decl->as.var_decl.name;
                 AstNode *declared_type = decl->as.var_decl.type;
 
-                if (!symbol_insert_var(ctx->st, name, declared_type, decl->loc)) {
+                if (contains_void_type(declared_type)) {
+                    sema_error(decl->loc, "variable cannot be declared with 'Void' type");
+                } else if (!symbol_insert_var(ctx->st, name, declared_type, decl->loc)) {
                     sema_error_name(decl->loc, "redefinition of variable in this scope", name);
                 }
             }
@@ -77,12 +75,16 @@ static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx) {
     AstNode *declared_type = var_decl->as.var_decl.type;
     AstNode *init = var_decl->as.var_decl.init_expr;
 
-    // If initialized, check that initializer matches declared type
+    // check initializer can be converted to declared type
     if (init != NULL) {
         AstNode *init_type = check_expression(init, ctx);
-        if (!is_error_type(init_type) && !types_match(declared_type, init_type)) {
-            sema_error_type(var_decl->loc, "variable initialization mismatch",
-                            get_type_name(declared_type), get_type_name(init_type));
+        if (!is_error_type(init_type)) {
+            if (!can_implicitly_convert(init_type, declared_type)) {
+                sema_error_type(var_decl->loc, "variable initialization mismatch",
+                                get_type_name(declared_type), get_type_name(init_type));
+            } else if (!types_match(init_type, declared_type)) {
+                var_decl->as.var_decl.init_expr = ast_create_cast(clone_type_node(declared_type), init, init->loc);
+            }
         }
     }
 }
@@ -124,7 +126,9 @@ static void check_function(AstNode *func, SemaContext *ctx) {
             const char *pname = param->as.param.name;
             AstNode *ptype = param->as.param.type;
 
-            if (!symbol_insert_param(ctx->st, pname, ptype, param->loc)) {
+            if (contains_void_type(ptype)) {
+                sema_error(param->loc, "parameter cannot be declared with 'Void' type");
+            } else if (!symbol_insert_param(ctx->st, pname, ptype, param->loc)) {
                 sema_error_name(param->loc, "duplicate parameter name", pname);
             }
         }
@@ -170,12 +174,16 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
             const char *name = stmt->as.var_decl.name;
             AstNode *declared_type = stmt->as.var_decl.type;
 
-            // If initialized, check that initializer matches declared type
-            check_var_decl_init(stmt, ctx);
+            if (contains_void_type(declared_type)) {
+                sema_error(stmt->loc, "variable cannot be declared with 'Void' type");
+            } else {
+                // If initialized, check that initializer matches declared type
+                check_var_decl_init(stmt, ctx);
 
-            // Insert into the current scope
-            if (!symbol_insert_var(ctx->st, name, declared_type, stmt->loc)) {
-                sema_error_name(stmt->loc, "redefinition of variable in this scope", name);
+                // Insert into the current scope
+                if (!symbol_insert_var(ctx->st, name, declared_type, stmt->loc)) {
+                    sema_error_name(stmt->loc, "redefinition of variable in this scope", name);
+                }
             }
             break;
         }
@@ -183,6 +191,7 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
         case AST_ASSIGN: {
             AstNode *target = stmt->as.assign.target;
             AstNode *val = stmt->as.assign.value;
+            AssignOp op = stmt->as.assign.op;
 
             // Target must be a valid lvalue (variable identifier or array/image indexing)
             if (target->kind != AST_LVALUE_ID && target->kind != AST_INDEX) {
@@ -194,9 +203,81 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
             AstNode *val_type = check_expression(val, ctx);
 
             if (!is_error_type(target_type) && !is_error_type(val_type)) {
-                if (!types_match(target_type, val_type)) {
-                    sema_error_type(stmt->loc, "cannot assign value to target",
-                                    get_type_name(target_type), get_type_name(val_type));
+                if (op == ASSIGN_PLAIN) {
+                    if (!can_implicitly_convert(val_type, target_type)) {
+                        sema_error_type(stmt->loc, "cannot assign value to target",
+                                        get_type_name(target_type), get_type_name(val_type));
+                    } else if (!types_match(val_type, target_type)) {
+                        stmt->as.assign.value = ast_create_cast(clone_type_node(target_type), val, val->loc);
+                    }
+                } else if (op == ASSIGN_AND || op == ASSIGN_OR || op == ASSIGN_XOR) {
+                    // Compound bitwise assignment
+                    if (is_float(target_type) || is_float(val_type)) {
+                        sema_error(stmt->loc, "bitwise assignment operator cannot be applied to Float operands");
+                    } else if (is_int(target_type)) {
+                        if (!is_int(val_type)) {
+                            sema_error_type(stmt->loc, "bitwise assignment on Int requires Int operand",
+                                            "Int", get_type_name(val_type));
+                        }
+                    } else if (is_pixel(target_type)) {
+                        if (!is_pixel(val_type) && !is_int(val_type)) {
+                            sema_error_type(stmt->loc, "bitwise assignment on Pixel requires Pixel or Int operand",
+                                            "Pixel or Int", get_type_name(val_type));
+                        }
+                    } else if (is_image(target_type)) {
+                        if (!is_image(val_type) && !is_int(val_type) && !is_pixel(val_type)) {
+                            sema_error_type(stmt->loc, "bitwise assignment on Image requires Image, Pixel, or Int operand",
+                                            "Image, Pixel, or Int", get_type_name(val_type));
+                        }
+                    } else {
+                        sema_error_type(stmt->loc, "bitwise assignment operator not supported for target type",
+                                        "Int, Pixel, or Image", get_type_name(target_type));
+                    }
+                } else {
+                    // Compound arithmetic assignment
+                    if (is_int(target_type)) {
+                        if (is_numeric(val_type)) {
+                            if (is_float(val_type)) {
+                                stmt->as.assign.value = ast_create_cast(get_type_int(), val, val->loc);
+                            }
+                        } else {
+                            sema_error_type(stmt->loc, "invalid operand for integer compound assignment",
+                                            "Int or Float", get_type_name(val_type));
+                        }
+                    } else if (is_float(target_type)) {
+                        if (is_numeric(val_type)) {
+                            if (is_int(val_type)) {
+                                stmt->as.assign.value = ast_create_cast(get_type_float(), val, val->loc);
+                            }
+                        } else {
+                            sema_error_type(stmt->loc, "invalid operand for float compound assignment",
+                                            "Float or Int", get_type_name(val_type));
+                        }
+                    } else if (is_string(target_type)) {
+                        if (op == ASSIGN_ADD && is_string(val_type)) {
+                            // String append
+                        } else {
+                            sema_error_type(stmt->loc, "only '+=' is supported for String types",
+                                            "String", get_type_name(val_type));
+                        }
+                    } else if (is_pixel(target_type)) {
+                        if (is_pixel(val_type) || is_numeric(val_type)) {
+                            // Pixel op= Pixel or Pixel op= Scalar
+                        } else {
+                            sema_error_type(stmt->loc, "invalid operand for Pixel compound assignment",
+                                            "Pixel or numeric scalar", get_type_name(val_type));
+                        }
+                    } else if (is_image(target_type)) {
+                        if (is_image(val_type) || is_numeric(val_type) || is_pixel(val_type)) {
+                            // Image op= Image, Image op= Scalar, Image op= Pixel
+                        } else {
+                            sema_error_type(stmt->loc, "invalid operand for Image compound assignment",
+                                            "Image, Pixel, or numeric scalar", get_type_name(val_type));
+                        }
+                    } else {
+                        sema_error_type(stmt->loc, "compound assignment operator not supported for target type",
+                                        "Int, Float, String, Pixel, or Image", get_type_name(target_type));
+                    }
                 }
             }
             break;
@@ -208,9 +289,13 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
 
         case AST_IF: {
             AstNode *cond_type = check_expression(stmt->as.if_stmt.cond, ctx);
-            if (!is_error_type(cond_type) && !is_bool(cond_type)) {
-                sema_error_type(stmt->loc, "condition in 'if' statement must be Bool",
-                                "Bool", get_type_name(cond_type));
+            if (!is_error_type(cond_type)) {
+                if (!is_bool(cond_type) && !is_numeric(cond_type)) {
+                    sema_error_type(stmt->loc, "condition in 'if' statement must be Bool or numeric scalar",
+                                    "Bool or numeric", get_type_name(cond_type));
+                } else if (!is_bool(cond_type)) {
+                    stmt->as.if_stmt.cond = ast_create_cast(get_type_bool(), stmt->as.if_stmt.cond, stmt->as.if_stmt.cond->loc);
+                }
             }
             if (stmt->as.if_stmt.then_block) {
                 check_block(stmt->as.if_stmt.then_block, ctx);
@@ -227,9 +312,13 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
 
         case AST_WHILE: {
             AstNode *cond_type = check_expression(stmt->as.while_stmt.cond, ctx);
-            if (!is_error_type(cond_type) && !is_bool(cond_type)) {
-                sema_error_type(stmt->loc, "condition in 'while' statement must be Bool",
-                                "Bool", get_type_name(cond_type));
+            if (!is_error_type(cond_type)) {
+                if (!is_bool(cond_type) && !is_numeric(cond_type)) {
+                    sema_error_type(stmt->loc, "condition in 'while' statement must be Bool or numeric scalar",
+                                    "Bool or numeric", get_type_name(cond_type));
+                } else if (!is_bool(cond_type)) {
+                    stmt->as.while_stmt.cond = ast_create_cast(get_type_bool(), stmt->as.while_stmt.cond, stmt->as.while_stmt.cond->loc);
+                }
             }
 
             ctx->loop_depth++;
@@ -250,9 +339,13 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
 
             if (stmt->as.for_stmt.cond) {
                 AstNode *cond_type = check_expression(stmt->as.for_stmt.cond, ctx);
-                if (!is_error_type(cond_type) && !is_bool(cond_type)) {
-                    sema_error_type(stmt->loc, "condition in 'for' loop must be Bool",
-                                    "Bool", get_type_name(cond_type));
+                if (!is_error_type(cond_type)) {
+                    if (!is_bool(cond_type) && !is_numeric(cond_type)) {
+                        sema_error_type(stmt->loc, "condition in 'for' loop must be Bool or numeric scalar",
+                                        "Bool or numeric", get_type_name(cond_type));
+                    } else if (!is_bool(cond_type)) {
+                        stmt->as.for_stmt.cond = ast_create_cast(get_type_bool(), stmt->as.for_stmt.cond, stmt->as.for_stmt.cond->loc);
+                    }
                 }
             }
 
@@ -286,9 +379,13 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                                         get_type_name(expected_ret), "Void");
                     } else {
                         AstNode *actual_ret = check_expression(expr, ctx);
-                        if (!is_error_type(actual_ret) && !types_match(expected_ret, actual_ret)) {
-                            sema_error_type(stmt->loc, "return type mismatch",
-                                            get_type_name(expected_ret), get_type_name(actual_ret));
+                        if (!is_error_type(actual_ret)) {
+                            if (!can_implicitly_convert(actual_ret, expected_ret)) {
+                                sema_error_type(stmt->loc, "return type mismatch",
+                                                get_type_name(expected_ret), get_type_name(actual_ret));
+                            } else if (!types_match(actual_ret, expected_ret)) {
+                                stmt->as.return_stmt.expr = ast_create_cast(clone_type_node(expected_ret), expr, expr->loc);
+                            }
                         }
                     }
                 }
@@ -376,7 +473,7 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
 
         // Kernel constructor: Kernel([[...]])
         case AST_KERNEL_CONSTRUCTOR:
-            return check_kernel_constructor(expr, check_expr_wrapper, ctx->st);
+            return check_kernel_constructor(expr, check_expression, ctx);
 
         // Binary Expressions (Arithmetic, Image math, Comparisons, Logic)
         case AST_BINARY_EXPR: {
@@ -388,9 +485,9 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 return get_type_error();
             }
 
-            // 1. Arithmetic (+, -, *, /, %)
+            // 1. Arithmetic (+, -, *, /)
             if (op == BINOP_ADD || op == BINOP_SUB || op == BINOP_MUL || 
-                op == BINOP_DIV || op == BINOP_MOD) {
+                op == BINOP_DIV) {
 
                 // Case A: Image - Image, Image + Image, Image * Image
                 if (is_image(left) && is_image(right)) {
@@ -418,44 +515,120 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     return get_type_pixel();
                 }
 
-                // Case E: Standard numeric math (Int + Int, Float + Float)
+                // Case E: numeric math (Int + Float -> Float)
                 if (is_numeric(left) && is_numeric(right)) {
-                    if (!types_match(left, right)) {
-                        sema_error_type(expr->loc, "arithmetic operands must have matching types",
-                                        get_type_name(left), get_type_name(right));
-                        return get_type_error();
+                    if (is_float(left) || is_float(right)) {
+                        if (is_int(left)) {
+                            expr->as.binary_expr.left = ast_create_cast(get_type_float(), expr->as.binary_expr.left, expr->as.binary_expr.left->loc);
+                        }
+                        if (is_int(right)) {
+                            expr->as.binary_expr.right = ast_create_cast(get_type_float(), expr->as.binary_expr.right, expr->as.binary_expr.right->loc);
+                        }
+                        return get_type_float();
                     }
-                    return left;
+                    return get_type_int();
+                }
+
+                // Case F: string concatenation
+                if (op == BINOP_ADD && is_string(left) && is_string(right)) {
+                    return get_type_string();
                 }
 
                 sema_error(expr->loc, "invalid operands for arithmetic operator");
                 return get_type_error();
             }
 
-            // 2. Comparison (<, <=, >, >=)
+            // 2. Modulo (%) - Integer operands
+            if (op == BINOP_MOD) {
+                if (!is_int(left) || !is_int(right)) {
+                    sema_error(expr->loc, "modulo operator '%' requires Int operands");
+                    return get_type_error();
+                }
+                return get_type_int();
+            }
+
+            // 3. Bitwise operators (&, |, ^) for Int, Pixel, Image
+            if (op == BINOP_BIT_AND || op == BINOP_BIT_OR || op == BINOP_BIT_XOR) {
+                if (is_float(left) || is_float(right)) {
+                    sema_error(expr->loc, "bitwise operator cannot be applied to Float operands");
+                    return get_type_error();
+                }
+
+                // Image with Image
+                if (is_image(left) && is_image(right)) {
+                    return get_type_image();
+                }
+                // Image with scalar
+                if ((is_image(left) && is_int(right)) || (is_int(left) && is_image(right))) {
+                    return get_type_image();
+                }
+                // Image with Pixel
+                if ((is_image(left) && is_pixel(right)) || (is_pixel(left) && is_image(right))) {
+                    return get_type_image();
+                }
+                // Pixel with Pixel
+                if (is_pixel(left) && is_pixel(right)) {
+                    return get_type_pixel();
+                }
+                // Pixel with scalar
+                if ((is_pixel(left) && is_int(right)) || (is_int(left) && is_pixel(right))) {
+                    return get_type_pixel();
+                }
+                // Int with Int
+                if (is_int(left) && is_int(right)) {
+                    return get_type_int();
+                }
+
+                sema_error(expr->loc, "bitwise operator requires Int, Pixel, or Image operands");
+                return get_type_error();
+            }
+
+            // 4. Comparison (<, <=, >, >=)
             if (op == BINOP_LT || op == BINOP_LE || op == BINOP_GT || op == BINOP_GE) {
-                if (!is_numeric(left) || !is_numeric(right)) {
-                    sema_error(expr->loc, "comparison operator requires numeric operands");
-                    return get_type_error();
+                if (is_numeric(left) && is_numeric(right)) {
+                    if (is_float(left) && is_int(right)) {
+                        expr->as.binary_expr.right = ast_create_cast(get_type_float(), expr->as.binary_expr.right, expr->as.binary_expr.right->loc);
+                    } else if (is_int(left) && is_float(right)) {
+                        expr->as.binary_expr.left = ast_create_cast(get_type_float(), expr->as.binary_expr.left, expr->as.binary_expr.left->loc);
+                    }
+                    return get_type_bool();
                 }
-                return get_type_bool();
+                if (is_string(left) && is_string(right)) {
+                    return get_type_bool();
+                }
+                sema_error(expr->loc, "comparison operator requires numeric operands (or String operands)");
+                return get_type_error();
             }
 
-            // 3. Equality (==, !=)
+            // 5. Equality (==, !=)
             if (op == BINOP_EQ || op == BINOP_NE) {
-                if (!types_match(left, right)) {
-                    sema_error_type(expr->loc, "equality operator requires operands of same type",
-                                    get_type_name(left), get_type_name(right));
-                    return get_type_error();
+                if (is_numeric(left) && is_numeric(right)) {
+                    if (is_float(left) && is_int(right)) {
+                        expr->as.binary_expr.right = ast_create_cast(get_type_float(), expr->as.binary_expr.right, expr->as.binary_expr.right->loc);
+                    } else if (is_int(left) && is_float(right)) {
+                        expr->as.binary_expr.left = ast_create_cast(get_type_float(), expr->as.binary_expr.left, expr->as.binary_expr.left->loc);
+                    }
+                    return get_type_bool();
                 }
-                return get_type_bool();
+                if (types_match(left, right)) {
+                    return get_type_bool();
+                }
+                sema_error_type(expr->loc, "equality operator requires operands of same types",
+                                get_type_name(left), get_type_name(right));
+                return get_type_error();
             }
 
-            // 4. Logic (&&, ||)
+            // 6. Logic (&&, ||)
             if (op == BINOP_AND || op == BINOP_OR) {
-                if (!is_bool(left) || !is_bool(right)) {
-                    sema_error(expr->loc, "logical operator requires Bool operands");
+                if ((!is_bool(left) && !is_numeric(left)) || (!is_bool(right) && !is_numeric(right))) {
+                    sema_error(expr->loc, "logical operator requires Bool or numeric scalar operands");
                     return get_type_error();
+                }
+                if (!is_bool(left)) {
+                    expr->as.binary_expr.left = ast_create_cast(get_type_bool(), expr->as.binary_expr.left, expr->as.binary_expr.left->loc);
+                }
+                if (!is_bool(right)) {
+                    expr->as.binary_expr.right = ast_create_cast(get_type_bool(), expr->as.binary_expr.right, expr->as.binary_expr.right->loc);
                 }
                 return get_type_bool();
             }
@@ -463,7 +636,7 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             return get_type_error();
         }
 
-        // Unary Expressions (Negation '-', Not '!')
+        // Unary Expressions (Negation '-', Not '!', Increment '++', Decrement '--')
         case AST_UNARY_EXPR: {
             UnaryOp op = expr->as.unary_expr.op;
             AstNode *op_type = check_expression(expr->as.unary_expr.operand, ctx);
@@ -476,11 +649,28 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 }
                 return op_type;
             } else if (op == UNOP_NOT) {
-                if (!is_bool(op_type)) {
-                    sema_error(expr->loc, "logical not '!' requires Bool operand");
+                if (!is_bool(op_type) && !is_numeric(op_type)) {
+                    sema_error(expr->loc, "logical not '!' requires Bool or numeric operand");
                     return get_type_error();
                 }
+                if (!is_bool(op_type)) {
+                    expr->as.unary_expr.operand = ast_create_cast(get_type_bool(), expr->as.unary_expr.operand, expr->as.unary_expr.operand->loc);
+                }
                 return get_type_bool();
+            } else if (op == UNOP_PRE_INC || op == UNOP_PRE_DEC ||
+                       op == UNOP_POST_INC || op == UNOP_POST_DEC) {
+                AstNode *operand = expr->as.unary_expr.operand;
+                if (operand->kind != AST_LVALUE_ID && operand->kind != AST_INDEX) {
+                    sema_error(expr->loc, "target of increment/decrement must be a variable");
+                    return get_type_error();
+                }
+                if (is_int(op_type) || is_float(op_type) || is_pixel(op_type) || is_image(op_type)) {
+                    return op_type;
+                } else {
+                    sema_error_type(expr->loc, "increment/decrement operator requires Int, Float, Pixel, or Image",
+                                    "Int, Float, Pixel, or Image", get_type_name(op_type));
+                    return get_type_error();
+                }
             }
             return get_type_error();
         }
@@ -530,9 +720,13 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     AstNode *exp_type = expected->node->as.param.type;
                     AstNode *act_type = check_expression(actual->node, ctx);
 
-                    if (!is_error_type(act_type) && !types_match(exp_type, act_type)) {
-                        sema_error_type(actual->node->loc, "argument type mismatch in function call",
-                                        get_type_name(exp_type), get_type_name(act_type));
+                    if (!is_error_type(act_type)) {
+                        if (!can_implicitly_convert(act_type, exp_type)) {
+                            sema_error_type(actual->node->loc, "argument type mismatch in function call",
+                                            get_type_name(exp_type), get_type_name(act_type));
+                        } else if (!types_match(act_type, exp_type)) {
+                            actual->node = ast_create_cast(clone_type_node(exp_type), actual->node, actual->node->loc);
+                        }
                     }
                     expected = expected->next;
                     actual = actual->next;
@@ -546,8 +740,21 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 return sym->type;
             } else {
                 // Built-in image operation (all 20 functions handled here)
-                return check_builtin_call(expr, check_expr_wrapper, ctx->st);
+                return check_builtin_call(expr, check_expression, ctx);
             }
+        }
+
+        // Explicit type cast: (type)expr
+        case AST_CAST: {
+            AstNode *target_type = expr->as.cast.target_type;
+            AstNode *op_type = check_expression(expr->as.cast.operand, ctx);
+            if (is_error_type(op_type)) return get_type_error();
+            if (!can_explicitly_cast(op_type, target_type)) {
+                sema_error_type(expr->loc, "cannot cast expression to target type",
+                                get_type_name(target_type), get_type_name(op_type));
+                return get_type_error();
+            }
+            return target_type;
         }
 
         default:
