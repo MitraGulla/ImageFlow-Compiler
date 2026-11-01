@@ -68,7 +68,7 @@ static SourceLoc make_loc(YYLTYPE loc) {
 
 %token PLUS "+" MINUS "-" MUL "*" DIV "/" MOD "%"
 %token ASSIGN "="
-%token ADD_ASSIGN "+=" SUB_ASSIGN "-=" MUL_ASSIGN "*=" DIV_ASSIGN "/="
+%token ADD_ASSIGN "+=" SUB_ASSIGN "-=" MUL_ASSIGN "*=" DIV_ASSIGN "/=" MOD_ASSIGN "%="
 %token AND_ASSIGN "&=" OR_ASSIGN "|=" XOR_ASSIGN "^="
 %token PLUS_PLUS "++" MINUS_MINUS "--"
 %token BIT_AND "&" BIT_OR "|" BIT_XOR "^"
@@ -203,6 +203,7 @@ assign_stmt : lvalue ASSIGN expr SEMICOLON { $$ = ast_create_assign($1, $3, make
             | lvalue SUB_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_SUB, $1, $3, make_loc(@$)); }
             | lvalue MUL_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_MUL, $1, $3, make_loc(@$)); }
             | lvalue DIV_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_DIV, $1, $3, make_loc(@$)); }
+            | lvalue MOD_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_MOD, $1, $3, make_loc(@$)); }
             | lvalue AND_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_AND, $1, $3, make_loc(@$)); }
             | lvalue OR_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_OR, $1, $3, make_loc(@$)); }
             | lvalue XOR_ASSIGN expr SEMICOLON { $$ = ast_create_assign_op(ASSIGN_XOR, $1, $3, make_loc(@$)); }
@@ -249,6 +250,7 @@ for_update : lvalue ASSIGN expr { $$ = ast_create_assign($1, $3, make_loc(@$)); 
            | lvalue SUB_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_SUB, $1, $3, make_loc(@$)); }
            | lvalue MUL_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_MUL, $1, $3, make_loc(@$)); }
            | lvalue DIV_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_DIV, $1, $3, make_loc(@$)); }
+           | lvalue MOD_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_MOD, $1, $3, make_loc(@$)); }
            | lvalue AND_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_AND, $1, $3, make_loc(@$)); }
            | lvalue OR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_OR, $1, $3, make_loc(@$)); }
            | lvalue XOR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_XOR, $1, $3, make_loc(@$)); }

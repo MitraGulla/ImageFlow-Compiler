@@ -161,6 +161,8 @@
         return "MUL_ASSIGN";
     case DIV_ASSIGN:
         return "DIV_ASSIGN";
+    case MOD_ASSIGN:
+        return "MOD_ASSIGN";
     case AND_ASSIGN:
         return "AND_ASSIGN";
     case OR_ASSIGN:
@@ -345,6 +347,7 @@ BOOLEAN     true|false
 "-="        {update_position(); print_match(SUB_ASSIGN, yytext); return SUB_ASSIGN;}
 "*="        {update_position(); print_match(MUL_ASSIGN, yytext); return MUL_ASSIGN;}
 "/="        {update_position(); print_match(DIV_ASSIGN, yytext); return DIV_ASSIGN;}
+"%="        {update_position(); print_match(MOD_ASSIGN, yytext); return MOD_ASSIGN;}
 "&="        {update_position(); print_match(AND_ASSIGN, yytext); return AND_ASSIGN;}
 "|="        {update_position(); print_match(OR_ASSIGN, yytext); return OR_ASSIGN;}
 "^="        {update_position(); print_match(XOR_ASSIGN, yytext); return XOR_ASSIGN;}

@@ -241,6 +241,14 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                     } else if (!types_match(val_type, target_type)) {
                         stmt->as.assign.value = ast_create_cast(clone_type_node(target_type), val, val->loc);
                     }
+                } else if (op == ASSIGN_MOD) {
+                    if (!is_int(target_type)) {
+                        sema_error_type(stmt->loc, "modulo assignment '%=' requires Int target",
+                                        "Int", get_type_name(target_type));
+                    } else if (!is_int(val_type)) {
+                        sema_error_type(stmt->loc, "modulo assignment '%=' requires Int operand",
+                                        "Int", get_type_name(val_type));
+                    }
                 } else if (op == ASSIGN_AND || op == ASSIGN_OR || op == ASSIGN_XOR) {
                     // Compound bitwise assignment
                     if (is_float(target_type) || is_float(val_type)) {
