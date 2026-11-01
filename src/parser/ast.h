@@ -159,7 +159,11 @@ typedef enum {
     CALL_THRESHOLD,
     CALL_CONVOLVE,
     CALL_CLAMP,
-    CALL_MAP
+    CALL_MAP,
+    CALL_GRAY,
+    CALL_RGB,
+    CALL_GRAY_F,
+    CALL_RGB_F
 } CallKind;
 
 // Specific AST Node Payload Structures

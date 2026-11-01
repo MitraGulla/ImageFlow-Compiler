@@ -470,6 +470,10 @@ const char *ast_call_kind_to_string(CallKind kind) {
         case CALL_CONVOLVE: return "convolve";
         case CALL_CLAMP: return "clamp";
         case CALL_MAP: return "map";
+        case CALL_GRAY: return "Gray";
+        case CALL_RGB: return "RGB";
+        case CALL_GRAY_F: return "GrayF";
+        case CALL_RGB_F: return "RGBF";
         default: return "UnknownCallKind";
     }
 }

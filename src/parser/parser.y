@@ -56,6 +56,7 @@ static SourceLoc make_loc(YYLTYPE loc) {
 
 %token LOAD SAVE CROP REGION RESIZE ROTATE FLIP GRAYSCALE BLUR GAUSSIAN_BLUR
 %token SHARPEN MEDIAN_FILTER SOBEL PREWITT LAPLACIAN THRESHOLD CONVOLVE CLAMP MAP
+%token GRAY "Gray" RGB "RGB" GRAY_F "GrayF" RGB_F "RGBF"
 
 %token HORIZONTAL_DIR VERTICAL_DIR X_DIR Y_DIR BOTH_DIR
 %token EDGE ZERO REFLECT
@@ -378,7 +379,11 @@ operation_name : LOAD { $$ = CALL_LOAD; }
              | THRESHOLD { $$ = CALL_THRESHOLD; }
              | CONVOLVE { $$ = CALL_CONVOLVE; }
              | CLAMP { $$ = CALL_CLAMP; }
-             | MAP{ $$ = CALL_MAP;}
+             | MAP { $$ = CALL_MAP; }
+             | GRAY { $$ = CALL_GRAY; }
+             | RGB { $$ = CALL_RGB; }
+             | GRAY_F { $$ = CALL_GRAY_F; }
+             | RGB_F { $$ = CALL_RGB_F; }
              ;
 
 arg_list : arg_list_nonempty { $$ = $1; }

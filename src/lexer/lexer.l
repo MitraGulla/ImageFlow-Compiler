@@ -110,6 +110,15 @@
         return "CLAMP";
     case MAP:
         return "MAP";
+
+    case GRAY:
+        return "GRAY";
+    case RGB:
+        return "RGB";
+    case GRAY_F:
+        return "GRAY_F";
+    case RGB_F:
+        return "RGB_F";
     
 
 
@@ -271,6 +280,11 @@ BOOLEAN     true|false
 "convolve"          {update_position(); print_match(CONVOLVE, yytext); return CONVOLVE;}
 "clamp"             {update_position(); print_match(CLAMP, yytext); return CLAMP;}
 "map"               {update_position(); print_match(MAP, yytext); return MAP;}
+
+"Gray"              {update_position(); print_match(GRAY, yytext); return GRAY;}
+"RGB"               {update_position(); print_match(RGB, yytext); return RGB;}
+"GrayF"             {update_position(); print_match(GRAY_F, yytext); return GRAY_F;}
+"RGBF"              {update_position(); print_match(RGB_F, yytext); return RGB_F;}
 
 
 "HORIZONTAL"        {update_position(); print_match(HORIZONTAL_DIR, yytext); return HORIZONTAL_DIR;}

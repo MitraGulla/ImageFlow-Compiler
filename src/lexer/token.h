@@ -55,6 +55,12 @@ typedef enum {
     CLAMP,
     MAP,
 
+    /* Pixel constructors */
+    GRAY,
+    RGB,
+    GRAY_F,
+    RGB_F,
+
 
     /* Directions */
     HORIZONTAL_DIR,
@@ -211,6 +217,15 @@ static const char *token_name(int token)
         return "CLAMP";
     case MAP:
         return "MAP";
+
+    case GRAY:
+        return "GRAY";
+    case RGB:
+        return "RGB";
+    case GRAY_F:
+        return "GRAY_F";
+    case RGB_F:
+        return "RGB_F";
     
 
 
