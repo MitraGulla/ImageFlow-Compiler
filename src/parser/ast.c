@@ -387,6 +387,7 @@ const char *ast_assign_op_to_string(AssignOp op) {
         case ASSIGN_SUB: return "-=";
         case ASSIGN_MUL: return "*=";
         case ASSIGN_DIV: return "/=";
+        case ASSIGN_MOD: return "%=";
         case ASSIGN_AND: return "&=";
         case ASSIGN_OR: return "|=";
         case ASSIGN_XOR: return "^=";

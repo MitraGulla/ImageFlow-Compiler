@@ -114,8 +114,8 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 6. flip, sobel, prewitt: (Image, Direction) -> Image
-    if (kind == CALL_FLIP || kind == CALL_SOBEL || kind == CALL_PREWITT) {
+    // 6. flip: (Image, Direction) -> Image
+    if (kind == CALL_FLIP) {
         if (num_args != 2) {
             sema_error_name(call_node->loc, "expects 2 arguments (Image, Direction)", op_name);
             return get_type_image();
@@ -127,7 +127,26 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 7. grayscale: (Image) -> Image
+    // 7. sobel, prewitt: (Image, Direction [, Boundary]) -> Image
+    if (kind == CALL_SOBEL || kind == CALL_PREWITT) {
+        if (num_args < 2 || num_args > 3) {
+            sema_error_name(call_node->loc, "expects 2 or 3 arguments (Image, Direction [, Boundary])", op_name);
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
+        if (!is_error_type(t2) && !is_direction(t2)) sema_error_type(call_node->loc, "2nd argument must be Direction", "Direction", get_type_name(t2));
+        if (num_args == 3) {
+            AstNode *t3 = check_expr(get_arg(args, 2), ctx);
+            if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
+        } else if (num_args == 2) {
+            call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
+        }
+        return get_type_image();
+    }
+
+    // 8. grayscale: (Image) -> Image
     if (kind == CALL_GRAYSCALE) {
         if (num_args != 1) {
             sema_error(call_node->loc, "grayscale() expects exactly 1 argument (Image)");
@@ -138,9 +157,8 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 8. blur, median_filter, laplacian, threshold: (Image, Int) -> Image
-    if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER || 
-        kind == CALL_LAPLACIAN || kind == CALL_THRESHOLD) {
+    // 9. threshold: (Image, Int) -> Image
+    if (kind == CALL_THRESHOLD) {
         if (num_args != 2) {
             sema_error_name(call_node->loc, "expects 2 arguments (Image, Int)", op_name);
             return get_type_image();
@@ -150,34 +168,89 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_int(t2)) {
             sema_error_type(call_node->loc, "2nd argument must be Int", "Int", get_type_name(t2));
-        } else if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER) {
+        }
+        return get_type_image();
+    }
+
+    // 10. blur, median_filter, laplacian: (Image, Int [, Boundary]) -> Image
+    if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER || kind == CALL_LAPLACIAN) {
+        if (num_args < 2 || num_args > 3) {
+            sema_error_name(call_node->loc, "expects 2 or 3 arguments (Image, Int [, Boundary])", op_name);
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
+        if (!is_error_type(t2) && !is_int(t2)) {
+            sema_error_type(call_node->loc, "2nd argument must be Int", "Int", get_type_name(t2));
+        } else if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER || kind == CALL_LAPLACIAN) {
             AstNode *k_arg = get_arg(args, 1);
             if (k_arg && k_arg->kind == AST_LITERAL_INT) {
                 int k_val = k_arg->as.literal_int.value;
                 if (k_val <= 0 || k_val % 2 == 0) {
                     sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
                 }
+            } else if (k_arg && k_arg->kind == AST_UNARY_EXPR && k_arg->as.unary_expr.op == UNOP_NEG &&
+                       k_arg->as.unary_expr.operand && k_arg->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+                sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
             }
+        }
+        if (num_args == 3) {
+            AstNode *t3 = check_expr(get_arg(args, 2), ctx);
+            if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
+        } else if (num_args == 2) {
+            call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
         }
         return get_type_image();
     }
 
-    // 9. gaussian_blur: (Image, Int k, Float sigma) -> Image
+    // 11. gaussian_blur: (Image, Int k, Float sigma [, Boundary]) -> Image
     if (kind == CALL_GAUSSIAN_BLUR) {
-        if (num_args != 3) {
-            sema_error(call_node->loc, "gaussian_blur() expects 3 arguments (Image, Int k, Float sigma)");
+        if (num_args < 3 || num_args > 4) {
+            sema_error(call_node->loc, "gaussian_blur() expects 3 or 4 arguments (Image, Int k, Float sigma [, Boundary])");
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
         AstNode *t2 = check_expr(get_arg(args, 1), ctx);
         AstNode *t3 = check_expr(get_arg(args, 2), ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
-        if (!is_error_type(t2) && !is_int(t2)) sema_error_type(call_node->loc, "k must be Int", "Int", get_type_name(t2));
-        if (!is_error_type(t3) && !is_float(t3)) sema_error_type(call_node->loc, "sigma must be Float", "Float", get_type_name(t3));
+        if (!is_error_type(t2) && !is_int(t2)) {
+            sema_error_type(call_node->loc, "k must be Int", "Int", get_type_name(t2));
+        } else {
+            AstNode *k_arg = get_arg(args, 1);
+            if (k_arg && k_arg->kind == AST_LITERAL_INT) {
+                int k_val = k_arg->as.literal_int.value;
+                if (k_val <= 0 || k_val % 2 == 0) {
+                    sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
+                }
+            } else if (k_arg && k_arg->kind == AST_UNARY_EXPR && k_arg->as.unary_expr.op == UNOP_NEG &&
+                       k_arg->as.unary_expr.operand && k_arg->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+                sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
+            }
+        }
+        if (!is_error_type(t3) && !is_float(t3)) {
+            sema_error_type(call_node->loc, "sigma must be Float", "Float", get_type_name(t3));
+        } else {
+            AstNode *sigma_arg = get_arg(args, 2);
+            if (sigma_arg && sigma_arg->kind == AST_LITERAL_FLOAT) {
+                if (sigma_arg->as.literal_float.value <= 0.0) {
+                    sema_error(call_node->loc, "sigma must be strictly greater than zero");
+                }
+            } else if (sigma_arg && sigma_arg->kind == AST_UNARY_EXPR && sigma_arg->as.unary_expr.op == UNOP_NEG &&
+                       sigma_arg->as.unary_expr.operand && sigma_arg->as.unary_expr.operand->kind == AST_LITERAL_FLOAT) {
+                sema_error(call_node->loc, "sigma must be strictly greater than zero");
+            }
+        }
+        if (num_args == 4) {
+            AstNode *t4 = check_expr(get_arg(args, 3), ctx);
+            if (!is_error_type(t4) && !is_boundary(t4)) sema_error_type(call_node->loc, "4th argument must be Boundary", "Boundary", get_type_name(t4));
+        } else if (num_args == 3) {
+            call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
+        }
         return get_type_image();
     }
 
-    // 10. sharpen: (Image, Float strength) -> Image
+    // 12. sharpen: (Image, Float strength) -> Image
     if (kind == CALL_SHARPEN) {
         if (num_args != 2) {
             sema_error(call_node->loc, "sharpen() expects 2 arguments (Image, Float strength)");
@@ -190,7 +263,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 11. convolve: (Image, Kernel) or (Image, Kernel, Boundary) -> Image
+    // 13. convolve: (Image, Kernel) or (Image, Kernel, Boundary) -> Image
     if (kind == CALL_CONVOLVE) {
         if (num_args < 2 || num_args > 3) {
             sema_error(call_node->loc, "convolve() expects 2 or 3 arguments: (Image, Kernel [, Boundary])");
@@ -203,11 +276,13 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         if (num_args == 3) {
             AstNode *t3 = check_expr(get_arg(args, 2), ctx);
             if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
+        } else if (num_args == 2) {
+            call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
         }
         return get_type_image();
     }
 
-    // 12. clamp: (value, lo, hi) -> same domain type as value
+    // 14. clamp: (value, lo, hi) -> same domain type as value
     if (kind == CALL_CLAMP) {
         if (num_args != 3) {
             sema_error(call_node->loc, "clamp() expects 3 arguments (value, lo, hi)");
@@ -226,7 +301,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return val_type;
     }
 
-    // 13. map: (Image, func) -> Image  where func has signature Pixel -> Pixel
+    // 15. map: (Image, func) -> Image  where func has signature Pixel -> Pixel
     if (kind == CALL_MAP) {
         if (num_args != 2) {
             sema_error(call_node->loc, "map() expects 2 arguments (Image, Pixel->Pixel func)");
@@ -262,7 +337,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 14. Gray: (Int) -> Pixel
+    // 16. Gray: (Int) -> Pixel
     if (kind == CALL_GRAY) {
         if (num_args != 1) {
             sema_error(call_node->loc, "Gray() expects exactly 1 argument (Int)");
@@ -279,7 +354,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_pixel();
     }
 
-    // 15. RGB: (Int, Int, Int) -> Pixel
+    // 17. RGB: (Int, Int, Int) -> Pixel
     if (kind == CALL_RGB) {
         if (num_args != 3) {
             sema_error(call_node->loc, "RGB() expects exactly 3 arguments (Int, Int, Int)");
@@ -300,7 +375,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_pixel();
     }
 
-    // 16. GrayF: (Float) -> Pixel
+    // 18. GrayF: (Float) -> Pixel
     if (kind == CALL_GRAY_F) {
         if (num_args != 1) {
             sema_error(call_node->loc, "GrayF() expects exactly 1 argument (Float)");
@@ -317,7 +392,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_pixel();
     }
 
-    // 17. RGBF: (Float, Float, Float) -> Pixel
+    // 19. RGBF: (Float, Float, Float) -> Pixel
     if (kind == CALL_RGB_F) {
         if (num_args != 3) {
             sema_error(call_node->loc, "RGBF() expects exactly 3 arguments (Float, Float, Float)");

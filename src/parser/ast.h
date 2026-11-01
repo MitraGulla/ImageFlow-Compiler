@@ -87,6 +87,7 @@ typedef enum {
     ASSIGN_SUB,
     ASSIGN_MUL,
     ASSIGN_DIV,
+    ASSIGN_MOD,
     ASSIGN_AND,
     ASSIGN_OR,
     ASSIGN_XOR

@@ -86,6 +86,7 @@ typedef enum {
     SUB_ASSIGN,
     MUL_ASSIGN,
     DIV_ASSIGN,
+    MOD_ASSIGN,
     AND_ASSIGN,
     OR_ASSIGN,
     XOR_ASSIGN,
@@ -268,6 +269,8 @@ static const char *token_name(int token)
         return "MUL_ASSIGN";
     case DIV_ASSIGN:
         return "DIV_ASSIGN";
+    case MOD_ASSIGN:
+        return "MOD_ASSIGN";
     case AND_ASSIGN:
         return "AND_ASSIGN";
     case OR_ASSIGN:

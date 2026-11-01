@@ -73,49 +73,68 @@ int main(int argc, char *argv[])
 
     if (parse_result == 0 && syntax_error_count == 0 && lexical_error_count == 0 && imageflow_ast_root != NULL) {
 
+        fprintf(parsed_out, "Parsing successful!\n");
+        fflush(parsed_out);
+        fflush(stdout);
+
+        int stdout_fd = DUP(FILENO(stdout));
+
+        if (stdout_fd >= 0 && DUP2(FILENO(parsed_out), FILENO(stdout)) >= 0) {
+            printf("\nAbstract Syntax Tree:\n");
+            fflush(stdout);
+            ast_print(imageflow_ast_root, 0);
+            fflush(stdout);
+            DUP2(stdout_fd, FILENO(stdout));
+        }
+        else {
+            fprintf(stderr, "Unable to redirect AST output to parser output file.\n");
+
+            if (stdout_fd >= 0)
+                DUP2(stdout_fd, FILENO(stdout));
+        }
+
+        if (stdout_fd >= 0)
+            CLOSE(stdout_fd);
+
         // Run semantic analysis only after successful parsing
         int sema_result = sema_check_program(imageflow_ast_root);
 
         if (sema_result == 0 && sema_error_count == 0) {
             printf("Parsing and semantic analysis successful!\n");
-            fprintf(parsed_out, "Parsing and semantic analysis successful!\n");
             fprintf(sema_out, "Semantic analysis passed.\n");
 
-            fflush(parsed_out);
+            fflush(sema_out);
             fflush(stdout);
 
-            int stdout_fd = DUP(FILENO(stdout));
+            int stdout_fd_sema = DUP(FILENO(stdout));
 
-            if (stdout_fd >= 0 && DUP2(FILENO(parsed_out), FILENO(stdout)) >= 0) {
+            if (stdout_fd_sema >= 0 && DUP2(FILENO(sema_out), FILENO(stdout)) >= 0) {
                 printf("\nAbstract Syntax Tree:\n");
                 fflush(stdout);
                 ast_print(imageflow_ast_root, 0);
                 fflush(stdout);
-                DUP2(stdout_fd, FILENO(stdout));
+                DUP2(stdout_fd_sema, FILENO(stdout));
             }
             else {
-                fprintf(stderr, "Unable to redirect AST output to parser output file.\n");
+                fprintf(stderr, "Unable to redirect AST output to semantic output file.\n");
 
-                if (stdout_fd >= 0)
-                    DUP2(stdout_fd, FILENO(stdout));
+                if (stdout_fd_sema >= 0)
+                    DUP2(stdout_fd_sema, FILENO(stdout));
             }
 
-            if (stdout_fd >= 0)
-                CLOSE(stdout_fd);
+            if (stdout_fd_sema >= 0)
+                CLOSE(stdout_fd_sema);
 
-            ast_free(imageflow_ast_root);
-            imageflow_ast_root = NULL;
             exit_code = 0;
         }
         else {
             printf("Semantic analysis failed.\n");
-            fprintf(parsed_out, "Semantic analysis failed.\n");
             fprintf(sema_out, "Semantic analysis failed.\n");
-
-            ast_free(imageflow_ast_root);
-            imageflow_ast_root = NULL;
             exit_code = 1;
         }
+
+        ast_free(imageflow_ast_root);
+        imageflow_ast_root = NULL;
     }
     else {
         printf("Parsing failed.\n");
