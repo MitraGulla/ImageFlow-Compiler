@@ -5,6 +5,7 @@
 
 // Forward declarations
 static void pass1_collect_declarations(AstNode *program, SemaContext *ctx);
+static void check_main_function(AstNode *program, SemaContext *ctx);
 static void check_global_initializers(AstNode *program, SemaContext *ctx);
 static void pass2_check_functions(AstNode *program, SemaContext *ctx);
 static void check_function(AstNode *func, SemaContext *ctx);
@@ -13,7 +14,6 @@ static void check_block_statements(AstNode *block, SemaContext *ctx);
 static void check_statement(AstNode *stmt, SemaContext *ctx);
 static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx);
 static AstNode *check_expression(AstNode *expr, SemaContext *ctx);
-
 
 // Main entry point
 int sema_check_program(AstNode *root) {
@@ -30,6 +30,9 @@ int sema_check_program(AstNode *root) {
 
     // Register all function signatures and global variables in the global scope
     pass1_collect_declarations(root, &ctx);
+
+    // function to verify for main() entry point
+    check_main_function(root, &ctx);
 
     // Validate initializers of global variables
     check_global_initializers(root, &ctx);
@@ -67,6 +70,34 @@ static void pass1_collect_declarations(AstNode *program, SemaContext *ctx) {
             }
         }
         item = item->next;
+    }
+}
+
+// Verify main() entry point
+static void check_main_function(AstNode *program, SemaContext *ctx) {
+    Symbol *main_sym = symbol_lookup(ctx->st, "main");
+    if (!main_sym) {
+        SourceLoc loc = program->loc;
+        if (loc.first_line == 0) {
+            loc.first_line = 1;
+            loc.first_column = 1;
+        }
+        sema_error(loc, "program must contain a 'main' function");
+        return;
+    }
+
+    if (main_sym->kind != SYMBOL_FUNC) {
+        sema_error(main_sym->loc, "'main' must be a function, not a variable");
+        return;
+    }
+
+    if (main_sym->params != NULL) {
+        sema_error(main_sym->loc, "'main' function cannot take parameters");
+    }
+
+    if (!is_void(main_sym->type) && !is_int(main_sym->type)) {
+        sema_error_type(main_sym->loc, "'main' function return type must be Void or Int",
+                        "Void or Int", get_type_name(main_sym->type));
     }
 }
 
@@ -447,24 +478,49 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             return sym->type;
         }
 
-        // Array literal [e1, e2, e3] (must be homogeneous)
+        // Array literals (must be of same type and dimensions)
         case AST_ARRAY: {
             AstNodeList *elems = expr->as.array.elements;
             if (!elems) {
                 return create_array_type(get_type_void());
             }
 
-            AstNode *first_type = check_expression(elems->node, ctx);
+            AstNode *first_node = elems->node;
+            AstNode *first_type = check_expression(first_node, ctx);
+
+            // Check array dimensions and sizes.
+            bool is_multidim = is_array(first_type);
+            int expected_sub_size = -1;
+            if (first_node && first_node->kind == AST_ARRAY) {
+                expected_sub_size = first_node->as.array.size;
+            }
+
             AstNodeList *curr = elems->next;
 
             while (curr != NULL) {
-                AstNode *elem_type = check_expression(curr->node, ctx);
+                AstNode *elem_node = curr->node;
+                AstNode *elem_type = check_expression(elem_node, ctx);
+
                 if (!is_error_type(elem_type) && !is_error_type(first_type)) {
                     if (!types_match(first_type, elem_type)) {
-                        sema_error_type(curr->node->loc, "array elements must have identical types",
+                        sema_error_type(elem_node ? elem_node->loc : curr->node->loc,
+                                        "array elements must have identical types",
                                         get_type_name(first_type), get_type_name(elem_type));
                     }
                 }
+
+                // Check that all rows have the same length.
+                if (is_multidim && elem_node) {
+                    if (elem_node->kind == AST_ARRAY) {
+                        if (expected_sub_size == -1) {
+                            expected_sub_size = elem_node->as.array.size;
+                        } else if (elem_node->as.array.size != expected_sub_size) {
+                            sema_error(elem_node->loc,
+                                       "all rows in multidimensional array must have matching lengths");
+                        }
+                    }
+                }
+
                 curr = curr->next;
             }
 
@@ -675,27 +731,89 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             return get_type_error();
         }
 
-        // Indexing: arr[index] or img[index]
+        // Indexing: arr[index] or img[row][col]
         case AST_INDEX: {
-            AstNode *base_type = check_expression(expr->as.index.base, ctx);
-            AstNode *idx_type = check_expression(expr->as.index.index, ctx);
+            // Collect the entire index chain from outer to root base
+            AstNode *indices[64];
+            int num_indices = 0;
+            AstNode *curr = expr;
 
-            if (is_error_type(base_type) || is_error_type(idx_type)) {
+            while (curr->kind == AST_INDEX && num_indices < 64) {
+                indices[num_indices++] = curr->as.index.index;
+                curr = curr->as.index.base;
+            }
+            AstNode *root_base = curr;
+
+            // Reverse indices so idx_nodes[0] is the first leftmost index
+            AstNode *idx_nodes[64];
+            for (int k = 0; k < num_indices; k++) {
+                idx_nodes[k] = indices[num_indices - 1 - k];
+            }
+
+            AstNode *root_type = check_expression(root_base, ctx);
+            if (is_error_type(root_type)) {
+                for (int k = 0; k < num_indices; k++) {
+                    check_expression(idx_nodes[k], ctx);
+                }
                 return get_type_error();
             }
 
-            if (!is_int(idx_type)) {
-                sema_error_type(expr->loc, "index must be Int", "Int", get_type_name(idx_type));
+            AstNode *curr_type = root_type;
+            int i = 0;
+            while (i < num_indices) {
+                if (is_image(curr_type)) {
+                    int remaining = num_indices - i;
+                    if (remaining != 2) {
+                        for (int k = i; k < num_indices; k++) {
+                            check_expression(idx_nodes[k], ctx);
+                        }
+                        sema_error(expr->loc, "image indexing requires 2D coordinates img[row][col]");
+                        return get_type_error();
+                    }
+
+                    AstNode *row_node = idx_nodes[i];
+                    AstNode *col_node = idx_nodes[i + 1];
+                    AstNode *row_type = check_expression(row_node, ctx);
+                    AstNode *col_type = check_expression(col_node, ctx);
+                    bool ok = true;
+
+                    if (!is_error_type(row_type) && !is_int(row_type)) {
+                        sema_error_type(row_node->loc, "index must be Int", "Int", get_type_name(row_type));
+                        ok = false;
+                    }
+                    if (!is_error_type(col_type) && !is_int(col_type)) {
+                        sema_error_type(col_node->loc, "index must be Int", "Int", get_type_name(col_type));
+                        ok = false;
+                    }
+
+                    if (is_error_type(row_type) || is_error_type(col_type) || !ok) {
+                        return get_type_error();
+                    }
+
+                    curr_type = get_type_pixel();
+                    i += 2;
+                    continue;
+                } else if (is_array(curr_type)) {
+                    AstNode *idx_node = idx_nodes[i];
+                    AstNode *idx_type = check_expression(idx_node, ctx);
+                    if (is_error_type(idx_type)) {
+                        return get_type_error();
+                    }
+                    if (!is_int(idx_type)) {
+                        sema_error_type(idx_node->loc, "index must be Int", "Int", get_type_name(idx_type));
+                        return get_type_error();
+                    }
+                    curr_type = curr_type->as.type.element_type;
+                    i++;
+                } else {
+                    AstNode *idx_node = idx_nodes[i];
+                    check_expression(idx_node, ctx);
+                    sema_error(idx_node->loc, "indexing requires an Array or Image");
+                    return get_type_error();
+                }
             }
 
-            if (is_array(base_type)) {
-                return base_type->as.type.element_type;
-            } else if (is_image(base_type)) {
-                return get_type_pixel();
-            } else {
-                sema_error(expr->loc, "indexing requires an Array or Image");
-                return get_type_error();
-            }
+            return curr_type;
         }
 
         // Function calls (User-defined or Built-in)
@@ -761,4 +879,3 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             return get_type_error();
     }
 }
-
