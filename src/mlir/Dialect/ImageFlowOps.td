@@ -171,5 +171,201 @@ def ImageFlow_SharpenOp : ImageFlow_Op<"sharpen", [Pure]> {
   let assemblyFormat = "$input `,` $strength attr-dict `:` functional-type(operands, results)";
 }
 
+def ImageFlow_MedianFilterOp : ImageFlow_Op<"median_filter", [Pure]> {
+  let summary = "Median filter";
+  let description = [{
+    Replaces each pixel with the median in its k x k neighborhood to reduce noise.
+
+    Example:
+      %med = imageflow.median_filter %img, %k : (!imageflow.image, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$kernel_size,
+    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $kernel_size (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_SobelOp : ImageFlow_Op<"sobel", [Pure]> {
+  let summary = "Sobel edge detection";
+  let description = [{
+    Calculates image gradient using Sobel filter in direction X, Y, or BOTH.
+
+    Example:
+      %edge = imageflow.sobel %img, "BOTH" : !imageflow.image -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    StrAttr:$direction,
+    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` type($input) `->` type($result)";
+}
+
+def ImageFlow_PrewittOp : ImageFlow_Op<"prewitt", [Pure]> {
+  let summary = "Prewitt edge detection";
+  let description = [{
+    Calculates image gradient using Prewitt filter in direction X, Y, or BOTH.
+
+    Example:
+      %edge = imageflow.prewitt %img, "X" : !imageflow.image -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    StrAttr:$direction,
+    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` type($input) `->` type($result)";
+}
+
+def ImageFlow_LaplacianOp : ImageFlow_Op<"laplacian", [Pure]> {
+  let summary = "Laplacian edge filter";
+  let description = [{
+    Applies a second-derivative Laplacian filter of size k x k.
+
+    Example:
+      %lap = imageflow.laplacian %img, %k : (!imageflow.image, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$kernel_size,
+    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $kernel_size (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_ConvolveOp : ImageFlow_Op<"convolve", [Pure]> {
+  let summary = "2D convolution with a custom kernel";
+  let description = [{
+    Convolves an image with a custom 2D kernel matrix.
+
+    Example:
+      %out = imageflow.convolve %img, %kernel : (!imageflow.image, !imageflow.kernel) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    ImageFlow_KernelType:$kernel,
+    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $kernel (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
+}
+
+// geometric opeartion slike crop resize 
+def ImageFlow_CropOp : ImageFlow_Op<"crop", [Pure]> {
+  let summary = "Crop a rectangular area";
+  let description = [{
+    Crops a rectangular sub-region starting at (x, y) with given width and height.
+
+    Example:
+      %crop = imageflow.crop %img, %x, %y, %w, %h : (!imageflow.image, i32, i32, i32, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$x,
+    I32:$y,
+    I32:$width,
+    I32:$height
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $x `,` $y `,` $width `,` $height attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_RegionOp : ImageFlow_Op<"region", [Pure]> {
+  let summary = "Create a spatial region view";
+  let description = [{
+    Creates a rectangular view of an image starting at (x, y) with given width and height.
+
+    Example:
+      %roi = imageflow.region %img, %x, %y, %w, %h : (!imageflow.image, i32, i32, i32, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$x,
+    I32:$y,
+    I32:$width,
+    I32:$height
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $x `,` $y `,` $width `,` $height attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_ResizeOp : ImageFlow_Op<"resize", [Pure]> {
+  let summary = "Resize an image";
+  let description = [{
+    Resizes an image to the given width and height using bilinear interpolation.
+
+    Example:
+      %res = imageflow.resize %img, %w, %h : (!imageflow.image, i32, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$width,
+    I32:$height
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $width `,` $height attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_RotateOp : ImageFlow_Op<"rotate", [Pure]> {
+  let summary = "Rotate an image";
+  let description = [{
+    Rotates an image clockwise by 0, 90, 180, or 270 degrees.
+
+    Example:
+      %rot = imageflow.rotate %img, %angle : (!imageflow.image, i32) -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    I32:$angle
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $angle attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_FlipOp : ImageFlow_Op<"flip", [Pure]> {
+  let summary = "Flip an image";
+  let description = [{
+    Flips an image in the HORIZONTAL or VERTICAL direction.
+
+    Example:
+      %flip = imageflow.flip %img, "HORIZONTAL" : !imageflow.image -> !imageflow.image
+  }];
+
+  let arguments = (ins
+    ImageFlow_ImageType:$input,
+    StrAttr:$direction
+  );
+  let results = (outs ImageFlow_ImageType:$result);
+
+  let assemblyFormat = "$input `,` $direction attr-dict `:` type($input) `->` type($result)";
+}
+
+
+
+
 
 #endif
