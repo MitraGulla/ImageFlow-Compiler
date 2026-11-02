@@ -116,7 +116,7 @@ def ImageFlow_MapOp : ImageFlow_Op<"map", [Pure]> {
 def ImageFlow_BlurOp : ImageFlow_Op<"blur", [Pure]> {
   let summary = "Box blur filter";
   let description = [{
-    Averages pixel values across a k x k window with boundary handling for pixels at edge of image.
+    Averages pixel values across a k x k window with boundary handling.
 
     Example:
       %blur = imageflow.blur %img, %k : (!imageflow.image, i32) -> !imageflow.image
@@ -126,7 +126,7 @@ def ImageFlow_BlurOp : ImageFlow_Op<"blur", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     I32:$kernel_size,
-    DefaultValuedStrAttr<StrAttr, "\"clamp\"">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -136,7 +136,7 @@ def ImageFlow_BlurOp : ImageFlow_Op<"blur", [Pure]> {
 def ImageFlow_GaussianBlurOp : ImageFlow_Op<"gaussian_blur", [Pure]> {
   let summary = "Gaussian blur filter";
   let description = [{
-    Smooths an image using Gaussian blur with window size k and sigma function for weighted kernel.
+    Smooths an image using Gaussian blur with window size k and sigma.
 
     Example:
       %g = imageflow.gaussian_blur %img, %k, %sigma : (!imageflow.image, i32, f32) -> !imageflow.image
@@ -146,7 +146,7 @@ def ImageFlow_GaussianBlurOp : ImageFlow_Op<"gaussian_blur", [Pure]> {
     ImageFlow_ImageType:$input,
     I32:$kernel_size,
     F32:$sigma,
-    DefaultValuedStrAttr<StrAttr, "\"clamp\"">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -183,7 +183,7 @@ def ImageFlow_MedianFilterOp : ImageFlow_Op<"median_filter", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     I32:$kernel_size,
-    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -202,7 +202,7 @@ def ImageFlow_SobelOp : ImageFlow_Op<"sobel", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     StrAttr:$direction,
-    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -221,7 +221,7 @@ def ImageFlow_PrewittOp : ImageFlow_Op<"prewitt", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     StrAttr:$direction,
-    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -240,7 +240,7 @@ def ImageFlow_LaplacianOp : ImageFlow_Op<"laplacian", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     I32:$kernel_size,
-    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -259,7 +259,7 @@ def ImageFlow_ConvolveOp : ImageFlow_Op<"convolve", [Pure]> {
   let arguments = (ins
     ImageFlow_ImageType:$input,
     ImageFlow_KernelType:$kernel,
-    DefaultValuedStrAttr<StrAttr, "clamp">:$boundary
+    DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
   let results = (outs ImageFlow_ImageType:$result);
 
@@ -364,8 +364,139 @@ def ImageFlow_FlipOp : ImageFlow_Op<"flip", [Pure]> {
   let assemblyFormat = "$input `,` $direction attr-dict `:` type($input) `->` type($result)";
 }
 
+//kernel and pixel constructions 
 
+def ImageFlow_KernelConstantOp : ImageFlow_Op<"kernel_const", [Pure]> {
+  let summary = "Create a constant 2D kernel";
+  let description = [{
+    Creates a 2D convolution kernel with specified row and column sizes and values.
 
+    Example:
+      %k = imageflow.kernel_const [3, 3] [-1.0, 0.0, 1.0, -2.0, 0.0, 2.0, -1.0, 0.0, 1.0] : !imageflow.kernel
+  }];
 
+  let arguments = (ins
+    I32Attr:$rows,
+    I32Attr:$cols,
+    F64ArrayAttr:$values
+  );
+  let results = (outs ImageFlow_KernelType:$result);
+
+  let assemblyFormat = "`[` $rows `,` $cols `]` $values attr-dict `:` type($result)";
+}
+
+def ImageFlow_PixelRGBOp : ImageFlow_Op<"pixel_rgb", [Pure]> {
+  let summary = "Create an integer RGB pixel";
+  let description = [{
+    Constructs an RGB pixel from integer channel values (0 to 255).
+
+    Example:
+      %px = imageflow.pixel_rgb %r, %g, %b : (i32, i32, i32) -> !imageflow.pixel
+  }];
+
+  let arguments = (ins I32:$r, I32:$g, I32:$b);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$r `,` $g `,` $b attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_PixelGrayOp : ImageFlow_Op<"pixel_gray", [Pure]> {
+  let summary = "Create an integer grayscale pixel";
+  let description = [{
+    Constructs a grayscale pixel from an integer intensity value (0 to 255).
+
+    Example:
+      %px = imageflow.pixel_gray %val : (i32) -> !imageflow.pixel
+  }];
+
+  let arguments = (ins I32:$val);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$val attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_PixelRGBFOp : ImageFlow_Op<"pixel_rgbf", [Pure]> {
+  let summary = "Create a floating-point RGB pixel";
+  let description = [{
+    Constructs an RGB pixel from float channel values (0.0 to 1.0).
+
+    Example:
+      %px = imageflow.pixel_rgbf %r, %g, %b : (f32, f32, f32) -> !imageflow.pixel
+  }];
+
+  let arguments = (ins F32:$r, F32:$g, F32:$b);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$r `,` $g `,` $b attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_PixelGrayFOp : ImageFlow_Op<"pixel_grayf", [Pure]> {
+  let summary = "Create a floating-point grayscale pixel";
+  let description = [{
+    Constructs a grayscale pixel from a float intensity value (0.0 to 1.0).
+
+    Example:
+      %px = imageflow.pixel_grayf %val : (f32) -> !imageflow.pixel
+  }];
+
+  let arguments = (ins F32:$val);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$val attr-dict `:` functional-type(operands, results)";
+}
+
+// Arithmetic operations on images, pixels and scalars
+
+def ImageFlow_AddOp : ImageFlow_Op<"add", [Pure]> {
+  let summary = "Element-wise addition";
+  let description = [{
+    Adds two images, pixels, or an image/pixel with a scalar.
+
+    Example:
+      %res = imageflow.add %img1, %img2 : (!imageflow.image, !imageflow.image) -> !imageflow.image
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_SubOp : ImageFlow_Op<"sub", [Pure]> {
+  let summary = "Element-wise subtraction";
+  let description = [{
+    Subtracts two images, pixels, or an image/pixel with a scalar.
+
+    Example:
+      %diff = imageflow.sub %original, %blurred : (!imageflow.image, !imageflow.image) -> !imageflow.image
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_MulOp : ImageFlow_Op<"mul", [Pure]> {
+  let summary = "Element-wise multiplication";
+  let description = [{
+    Multiplies two images, pixels, or scales an image/pixel by a scalar.
+
+    Example:
+      %bright = imageflow.mul %img, %scalar : (!imageflow.image, f32) -> !imageflow.image
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_DivOp : ImageFlow_Op<"div", [Pure]> {
+  let summary = "Element-wise division";
+  let description = [{
+    Divides two images, pixels, or divides an image/pixel by a scalar.
+
+    Example:
+      %res = imageflow.div %img, %scalar : (!imageflow.image, f32) -> !imageflow.image
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+}
 
 #endif
