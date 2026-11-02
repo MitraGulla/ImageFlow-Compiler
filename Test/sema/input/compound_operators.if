@@ -1,0 +1,60 @@
+// Testing compound operators.
+
+// Testing compound_addition (+=).
+func test_compound_op() -> Void {
+    Int a = 10;
+    Int b=13;
+    a += 5;
+    Bool c1 = (a < b);
+    Bool c2 = (a <= b);
+    Bool c3 = (a > b);
+    Bool c4 = (a >= b);
+    return;
+}
+
+// Testing compound_subtraction (-=).
+func test_compound_subtract() -> Void {
+    Float f = 20.5;
+    f -= 3.5;
+    return;
+}
+
+// Testing compound_multiplication (*=).
+func test_compound_multiply() -> Void {
+    Int a = 10;
+    a *= 4;
+    return;
+}
+
+// Testing compound_division (/=).
+func test_compound_divide() -> Void {
+    Float f = 50.0;
+    f /= 2.0;
+    return;
+}
+
+// Testing compound_modulo (%=).
+func test_compound_modulo() -> Void {
+    Int a = 17;
+    a %= 5;
+    return;
+}
+
+// Testing compound assignment on an array element.
+func test_array_compound_add() -> Void {
+    Array<Int> arr = [10, 20, 30];
+    arr[1] += 5;
+    return;
+}
+
+// Testing compound assignment on an Image.
+func test_image_compound_multiply() -> Void {
+    Image img = load("photo.png");
+    img *= 1.2;
+    save(img, "scaled.png");
+    return;
+}
+
+func main() -> Void {
+    return;
+}
