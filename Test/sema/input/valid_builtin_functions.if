@@ -1,0 +1,129 @@
+//Testing builtin functions (valid)
+
+// testing builtin function interactions
+func brighten_pixel(Pixel p) -> Pixel {
+    return clamp(p * 1.1, 0.0, 255.0);
+}
+
+func pipeline_test() -> Void {
+    Image input = load("input.png");
+    save(input, "copy.png");
+    Image c = crop(input, 0, 0, 10, 10);
+    Image r = region(input, 0, 0, 10, 10);
+    Image z = resize(c, 20, 20);
+    Image rot = rotate(z, 90);
+    Image f = flip(rot, HORIZONTAL);
+    Image g = grayscale(f);
+    Image b = blur(g, 3);
+    Image gb = gaussian_blur(b, 3, 1.0);
+    Image sh = sharpen(gb, 1.0);
+    Image med = median_filter(sh, 3);
+    Image sx = sobel(med, X);
+    Image py = prewitt(sx, Y);
+    Image lp = laplacian(py, 3);
+    Image th = threshold(lp, 128);
+    Kernel k = kernel([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]]);
+    Image cv = convolve(th, k, REFLECT);
+    Image cl = clamp(cv, 0.0, 255.0);
+    Image mapped = map(cl, brighten_pixel);
+    save(mapped, "out.png");
+    Float scalar = clamp(1.5, 0.0, 2.0) + 1.0;
+}
+
+// testing builtin function expression contexts
+func increment_int(Int n) -> Int { return n + 1; }
+
+func identity_image(Image x) -> Image { return x; }
+
+func expression_test() -> Void {
+  Image a = load("a.png"); Image b = grayscale(a);
+  Image c = blur(b, increment_int(2)); Image d = resize(c, increment_int(10), increment_int(10));
+  Image e = identity_image(rotate(d, 180)); Image f = clamp(e, 0.0, 255.0);
+  e = map(f, identity_pixel);
+}
+
+func identity_pixel(Pixel p) -> Pixel { return p; }
+
+// testing builtin function return contexts
+func gray_image(Image x) -> Image { return grayscale(x); }
+
+func save_image(Image x) -> Void { save(x, "x.png"); return; }
+
+func return_test() -> Void { Image x = gray_image(load("x.png")); save_image(x); }
+
+// testing builtin function control flow
+func control_flow_test() -> Void {
+  Image x = load("x.png"); Bool b = true;
+  if (b) { x = gaussian_blur(x, 5, 1.2); } else { x = sharpen(x, 1.0); }
+  for (Int i = 0; i < 2; i = i + 1) { x = median_filter(x, 3); }
+  while (b) { x = convolve(x, kernel([[1.0]]), ZERO); b = false; }
+  save(x, "out.png");
+}
+
+// testing builtin function map
+func clamp_bright_pixel(Pixel p) -> Pixel { return clamp(p * 1.2, 0.0, 255.0); }
+
+func map_test() -> Void { Image a = load("a.png"); Image b = map(a, clamp_bright_pixel); Image c = map(grayscale(b), clamp_bright_pixel); save(c, "c.png"); }
+
+// testing builtin function clamp
+func clamp_integer_bounds_pixel(Pixel p) -> Pixel { return clamp(p, 0, 255); }
+
+func clamp_float_bounds_pixel(Pixel p) -> Pixel { return clamp(p, 0.0, 255.0); }
+
+func clamp_test() -> Void {
+  Float n = clamp(2.0, 0.0, 4.0);
+  Image a = load("a.png"); Image b = clamp(a, 0.0, 255.0);
+}
+
+// testing builtin function convolve
+func convolve_test() -> Void {
+  Image a = load("a.png"); Kernel k = kernel([[1, 0, 1], [0, 1, 0], [1, 0, 1]]);
+  Image b = convolve(a, k); Image c = convolve(b, kernel([[1.0]])); save(c, "c.png");
+}
+
+// testing builtin function image arithmetic
+func arithmetic_test() -> Void {
+  Image a = load("a.png"); Image b = blur(a, 3); Image c = resize(a, 20, 20);
+  Image d = c + sharpen(c, 1.0); Image e = clamp(d - gaussian_blur(d, 3, 1.0), 0.0, 255.0);
+  save(e, "e.png");
+}
+
+// testing builtin function flip, sobel, and prewitt
+func direction_test() -> Void {
+  Image a = load("a.png"); Image b = flip(a, VERTICAL); Image c = sobel(b, BOTH);
+  Image d = prewitt(c, X); Image e = prewitt(d, Y); save(e, "e.png");
+}
+
+// testing builtin function convolve boundaries
+func boundary_test() -> Void {
+  Image a = load("a.png"); Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Image b = convolve(a, k, EDGE); Image c = convolve(b, k, ZERO); Image d = convolve(c, k, REFLECT);
+}
+
+// testing builtin function convolve
+func convolve_2_test() -> Void { Image a = load("a.png"); Image b = convolve(a, kernel([[1.0]])); }
+
+// testing builtin function crop, region, resize, and rotate
+func geometry_test() -> Void {
+  Image a = load("a.png"); Int n = 10; Image b = crop(a, n, n - 2, n, n);
+  Image c = region(b, 0, 0, n, n); Image d = resize(c, n * 2, n * 2); Image e = rotate(d, 270);
+}
+
+// testing builtin function blur, gaussian_blur, median_filter, laplacian, and threshold
+func filters_test() -> Void {
+  Image a = load("a.png"); Image b = blur(a, 1); Image c = median_filter(b, 1);
+  Image d = laplacian(c, 1); Image e = gaussian_blur(d, 1, 0.5); Image f = threshold(e, 0);
+}
+
+// testing builtin function load and save
+func image_path() -> String { return "a.png"; }
+
+func load_test() -> Void { Image a = load(image_path()); save(a, image_path()); }
+
+// testing builtin function image array operations
+func array_test() -> Void {
+  Array<Image> xs = [load("a.png"), load("b.png")]; xs[0] = grayscale(xs[0]);
+  xs[1] = resize(xs[1], 40, 30); save(xs[0], "0.png"); save(xs[1], "1.png");
+}
+
+func main() -> Void {}

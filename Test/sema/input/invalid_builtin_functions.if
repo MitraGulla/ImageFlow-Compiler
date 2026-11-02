@@ -1,0 +1,571 @@
+//Testing builtin functions (invalid)
+
+// testing builtin function blur
+func blur_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(im);
+}
+
+// testing builtin function clamp
+func clamp_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  clamp(1.0, 0.0);
+}
+
+// testing builtin function convolve
+func convolve_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  convolve(im);
+}
+
+// testing builtin function crop
+func crop_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(im, 0, 0, 1);
+}
+
+// testing builtin function flip
+func flip_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  flip(im);
+}
+
+// testing builtin function gaussian_blur
+func gaussian_blur_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  gaussian_blur(im, 3);
+}
+
+// testing builtin function grayscale
+func grayscale_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  grayscale(im, im);
+}
+
+// testing builtin function laplacian
+func laplacian_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  laplacian(im);
+}
+
+// testing builtin function load
+func load_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  load("x.png", "extra");
+}
+
+// testing builtin function map
+func map_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  map(im);
+}
+
+// testing builtin function median_filter
+func median_filter_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  median_filter(im);
+}
+
+// testing builtin function prewitt
+func prewitt_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  prewitt(im);
+}
+
+// testing builtin function region
+func region_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(im, 0, 0, 1);
+}
+
+// testing builtin function resize
+func resize_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  resize(im, 2);
+}
+
+// testing builtin function rotate
+func rotate_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  rotate(im);
+}
+
+
+// testing builtin function sharpen
+func sharpen_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sharpen(im);
+}
+
+// testing builtin function sobel
+func sobel_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sobel(im);
+}
+
+// testing builtin function threshold
+func threshold_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  threshold(im);
+}
+
+// testing builtin function blur
+func blur_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(im, 4);
+}
+
+// testing builtin function blur
+func blur_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(im, -3);
+}
+
+// testing builtin function blur
+func blur_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(im, 0);
+}
+
+
+
+// testing builtin function kernel
+func kernel_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Kernel even = kernel([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]);
+}
+
+// testing builtin function kernel
+func kernel_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Kernel even = kernel([[1.0, 2.0], [3.0, 4.0]]);
+}
+
+// testing builtin function kernel
+func kernel_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Kernel wrong = kernel([[1.0, true, 3.0]]);
+}
+
+// testing builtin function kernel
+func kernel_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Kernel ragged = kernel([[1.0, 2.0, 3.0], [4.0, 5.0]]);
+}
+
+// testing builtin function laplacian
+func laplacian_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  laplacian(im, 2);
+}
+
+// testing builtin function map
+func map_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Int value = 1; Image out = map(im, value);
+}
+
+// testing builtin function map
+func map_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Image out = map(im, missing);
+}
+
+func map_two_pixel_callback(Pixel p, Pixel q) -> Pixel { return p; }
+
+// testing builtin function map
+func map_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Image out = map(im, map_two_pixel_callback);
+}
+
+func map_wrong_parameter_callback(Int p) -> Pixel { Pixel q; return q; }
+
+// testing builtin function map
+func map_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Image out = map(im, map_wrong_parameter_callback);
+}
+
+func map_wrong_return_callback(Pixel p) -> Int { return 1; }
+
+// testing builtin function map
+func map_6_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  Image out = map(im, map_wrong_return_callback);
+}
+
+// testing builtin function save
+func save_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  save(im);
+}
+
+func save_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  save(1, "x.png");
+}
+
+// testing builtin function save
+func save_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  save(im, 1);
+}
+
+// testing builtin function blur
+func blur_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(1, 3);
+}
+
+// testing builtin function blur
+func blur_6_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  blur(im, false);
+}
+
+// testing builtin function clamp
+func clamp_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  clamp(true, 0, 1);
+}
+
+// testing builtin function clamp
+func clamp_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  clamp(1.0, false, 1.0);
+}
+
+// testing builtin function clamp
+func clamp_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  clamp(1.0, 0.0, false);
+}
+
+// testing builtin function convolve
+func convolve_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  convolve(1, k);
+}
+
+// testing builtin function convolve
+func convolve_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  convolve(im, [1.0, 2.0]);
+}
+
+// testing builtin function convolve
+func convolve_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  convolve(im, k, "REFLECT");
+}
+
+// testing builtin function crop
+func crop_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(1, 0, 0, 2, 2);
+}
+
+// testing builtin function crop
+func crop_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(im, "x", 0, 2, 2);
+}
+
+// testing builtin function crop
+func crop_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(im, 0, false, 2, 2);
+}
+
+// testing builtin function crop
+func crop_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(im, 0, 0, "w", 2);
+}
+
+// testing builtin function crop
+func crop_6_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  crop(im, 0, 0, 2, false);
+}
+
+// testing builtin function flip
+func flip_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  flip(1, HORIZONTAL);
+}
+
+// testing builtin function flip
+func flip_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  flip(im, "HORIZONTAL");
+}
+
+// testing builtin function gaussian_blur
+func gaussian_blur_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  gaussian_blur(1, 3, 1.0);
+}
+
+// testing builtin function gaussian_blur
+func gaussian_blur_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  gaussian_blur(im, false, 1.0);
+}
+
+// testing builtin function gaussian_blur
+func gaussian_blur_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  gaussian_blur(im, 3, "sigma");
+}
+
+// testing builtin function grayscale
+func grayscale_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  grayscale(1);
+}
+
+// testing builtin function laplacian
+func laplacian_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  laplacian(1, 3);
+}
+
+// testing builtin function laplacian
+func laplacian_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  laplacian(im, false);
+}
+
+// testing builtin function load
+func load_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  load(1);
+}
+
+// testing builtin function map
+func map_7_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  map(1, px);
+}
+
+// testing builtin function map
+func map_8_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  map(im, 1);
+}
+
+// testing builtin function median_filter
+func median_filter_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  median_filter(1, 3);
+}
+
+// testing builtin function median_filter
+func median_filter_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  median_filter(im, false);
+}
+
+// testing builtin function prewitt
+func prewitt_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  prewitt(1, X);
+}
+
+// testing builtin function prewitt
+func prewitt_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  prewitt(im, false);
+}
+
+// testing builtin function region
+func region_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(1, 0, 0, 2, 2);
+}
+
+// testing builtin function region
+func region_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(im, false, 0, 2, 2);
+}
+
+// testing builtin function region
+func region_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(im, 0, "y", 2, 2);
+}
+
+// testing builtin function region
+func region_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(im, 0, 0, false, 2);
+}
+
+// testing builtin function region
+func region_6_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  region(im, 0, 0, 2, "h");
+}
+
+// testing builtin function resize
+func resize_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  resize(1, 2, 2);
+}
+
+// testing builtin function resize
+func resize_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  resize(im, false, 2);
+}
+
+// testing builtin function resize
+func resize_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  resize(im, 2, "h");
+}
+
+// testing builtin function rotate
+func rotate_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  rotate(1, 90);
+}
+
+// testing builtin function rotate
+func rotate_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  rotate(im, false);
+}
+
+// testing builtin function save
+func save_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  save(1, "x.png");
+}
+
+// testing builtin function save
+func save_5_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  save(im, 1);
+}
+
+// testing builtin function sharpen
+func sharpen_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sharpen(1, 1.0);
+}
+
+// testing builtin function sharpen
+func sharpen_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sharpen(im, false);
+}
+
+// testing builtin function sobel
+func sobel_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sobel(1, X);
+}
+
+// testing builtin function sobel
+func sobel_4_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  sobel(im, "X");
+}
+
+// testing builtin function threshold
+func threshold_2_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  threshold(1, 2);
+}
+
+// testing builtin function threshold
+func threshold_3_test() -> Void {
+  Image im = load("in.png");
+  Kernel k = kernel([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]]);
+  threshold(im, false);
+}
+
+func main() -> Void {}
