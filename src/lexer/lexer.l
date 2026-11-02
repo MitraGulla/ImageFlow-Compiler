@@ -322,7 +322,11 @@ BOOLEAN     true|false
 \"([^\"\\\n]|\\.)* {update_position(); invalid_token(yytext, token_line, token_column);}
 {STRING}   {
     update_position(); 
-    yylval.str_val = strdup(yytext);
+    int len = strlen(yytext);
+    char *clean_str = (char *)malloc(len - 1);
+    memcpy(clean_str, yytext + 1, len - 2);
+    clean_str[len - 2] = '\0';
+    yylval.str_val = clean_str;
     print_match(STRING_LITERAL, yytext);
     return STRING_LITERAL;
 }

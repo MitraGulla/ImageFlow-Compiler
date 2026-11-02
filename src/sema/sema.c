@@ -170,6 +170,26 @@ static void check_function(AstNode *func, SemaContext *ctx) {
     if (func->as.function_decl.body) {
         check_block_statements(func->as.function_decl.body, ctx);
     }
+
+    AstNode *ret_type = func->as.function_decl.return_type;
+    if (ret_type && !is_void(ret_type)) {
+        bool has_direct_return = false;
+        if (func->as.function_decl.body && func->as.function_decl.body->kind == AST_BLOCK) {
+            AstNodeList *item = func->as.function_decl.body->as.block.stmts;
+            while (item != NULL) {
+                if (item->node && item->node->kind == AST_RETURN) {
+                    has_direct_return = true;
+                    break;
+                }
+                item = item->next;
+            }
+        }
+
+        if (!has_direct_return) {
+            sema_error(func->loc, "non-void function must contain at least one direct return statement");
+        }
+    }
+
     scope_exit(ctx->st);
     ctx->current_func = NULL;
 }

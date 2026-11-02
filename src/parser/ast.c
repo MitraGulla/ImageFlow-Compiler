@@ -707,7 +707,7 @@ void ast_print(const AstNode *node, int indent) {
             break;
         }
         case AST_LITERAL_STRING: {
-            printf("LiteralString: %s (line %d, col %d)\n", 
+            printf("LiteralString: \"%s\" (line %d, col %d)\n", 
                    node->as.literal_string.value, node->loc.first_line, node->loc.first_column);
             break;
         }
