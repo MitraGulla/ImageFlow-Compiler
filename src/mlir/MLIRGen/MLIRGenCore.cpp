@@ -238,4 +238,221 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode){
     return mlir::success();
 }
 
+mlir::LogicalResult MLIRGenImpl::generateBlock(AstNode *blockNode) {
+  if (!blockNode)
+    return mlir::success();
+
+  if (blockNode->kind != AST_BLOCK)
+    return generateStatement(blockNode);
+
+  ScopeGuard blockScope(*this);
+  return generateStatements(blockNode->as.block.stmts);
+}
+
+mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
+  while (stmts) {
+    AstNode *stmt = stmts->node;
+    stmts = stmts->next;
+    if (!stmt)
+      continue;
+
+    mlir::Block *currB = builder.getBlock();
+    if (currB && !currB->empty() && currB->back().hasTrait<mlir::OpTrait::IsTerminator>())
+      break;
+
+    if (mlir::failed(generateStatement(stmt)))
+      return mlir::failure();
+
+    if (stmt->kind == AST_RETURN)
+      break;
+  }
+  return mlir::success();
+}
+
+mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
+  if (!stmt)
+    return mlir::success();
+
+  auto loc = getLoc(stmt->loc);
+
+  switch (stmt->kind) {
+  case AST_BLOCK:
+    return generateBlock(stmt);
+
+  case AST_VAR_DECL: {
+    const char *varName = stmt->as.var_decl.name;
+    mlir::Type type = convertType(stmt->as.var_decl.type);
+    if (!type || llvm::isa<mlir::NoneType>(type)) {
+      emitError(stmt->loc, "Invalid variable type");
+      return mlir::failure();
+    }
+
+    mlir::Value slot = createAlloca(loc, type);
+    declareVariable(varName, VarKind::ScalarSlot, slot);
+
+    if (stmt->as.var_decl.init_expr) {
+      mlir::Value initVal = generateExpression(stmt->as.var_decl.init_expr);
+      if (!initVal)
+        return mlir::failure();
+
+      initVal = castType(loc, initVal, type);
+      storeScalar(loc, initVal, slot);
+    }
+    return mlir::success();
+  }
+
+  case AST_ASSIGN: {
+    AstNode *target = stmt->as.assign.target;
+    if (!target || target->kind != AST_LVALUE_ID) {
+      emitError(stmt->loc, "Invalid assignment target");
+      return mlir::failure();
+    }
+
+    const char *idName = target->as.lvalue_id.name;
+    VariableInfo *var = lookupVariable(idName);
+    if (!var) {
+      emitError(target->loc, "Undefined variable: " + llvm::Twine(idName));
+      return mlir::failure();
+    }
+
+    mlir::Value newVal = generateExpression(stmt->as.assign.value);
+    if (!newVal)
+      return mlir::failure();
+
+    mlir::Value slot = var->value;
+    auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
+    mlir::Type slotElemTy = memTy.getElementType();
+
+    if (stmt->as.assign.op == ASSIGN_PLAIN) {
+      newVal = castType(loc, newVal, slotElemTy);
+      storeScalar(loc, newVal, slot);
+    } else {
+      mlir::Value oldVal = loadScalar(loc, slot);
+      mlir::Value combinedVal;
+      bool isFp = slotElemTy.isF32() || newVal.getType().isF32();
+
+      if (isFp) {
+        if (oldVal.getType().isInteger())
+          oldVal = builder.create<mlir::arith::SIToFPOp>(loc, builder.getF32Type(), oldVal);
+        if (newVal.getType().isInteger())
+          newVal = builder.create<mlir::arith::SIToFPOp>(loc, builder.getF32Type(), newVal);
+      }
+
+      switch (stmt->as.assign.op) {
+      case ASSIGN_ADD:
+        combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, oldVal, newVal))
+                           : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, oldVal, newVal));
+        break;
+      case ASSIGN_SUB:
+        combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, oldVal, newVal))
+                           : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, oldVal, newVal));
+        break;
+      case ASSIGN_MUL:
+        combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::MulFOp>(loc, oldVal, newVal))
+                           : mlir::Value(builder.create<mlir::arith::MulIOp>(loc, oldVal, newVal));
+        break;
+      case ASSIGN_DIV:
+        combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::DivFOp>(loc, oldVal, newVal))
+                           : mlir::Value(builder.create<mlir::arith::DivSIOp>(loc, oldVal, newVal));
+        break;
+      default:
+        combinedVal = newVal;
+        break;
+      }
+      combinedVal = castType(loc, combinedVal, slotElemTy);
+      storeScalar(loc, combinedVal, slot);
+    }
+    return mlir::success();
+  }
+
+  case AST_EXPR_STMT: {
+    if (stmt->as.expr_stmt.expr)
+      generateExpression(stmt->as.expr_stmt.expr);
+    return mlir::success();
+  }
+
+  case AST_RETURN: {
+    mlir::Value retVal = nullptr;
+    if (stmt->as.return_stmt.expr) {
+      retVal = generateExpression(stmt->as.return_stmt.expr);
+      if (!retVal)
+        return mlir::failure();
+
+      if (currentFuncOp && currentFuncOp.getFunctionType().getNumResults() > 0) {
+        mlir::Type expectedTy = currentFuncOp.getFunctionType().getResult(0);
+        retVal = castType(loc, retVal, expectedTy);
+      }
+      builder.create<mlir::func::ReturnOp>(loc, retVal);
+    } else {
+      builder.create<mlir::func::ReturnOp>(loc);
+    }
+    return mlir::success();
+  }
+
+  default:
+    emitError(stmt->loc, "Unsupported statement: " + llvm::Twine(stmt->kind));
+    return mlir::failure();
+  }
+}
+
+mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
+  if (!expr)
+    return nullptr;
+
+  auto loc = getLoc(expr->loc);
+
+  switch (expr->kind) {
+  case AST_LITERAL_INT:
+    return builder.create<mlir::arith::ConstantOp>(
+        loc, builder.getI32IntegerAttr(expr->as.literal_int.value));
+
+  case AST_LITERAL_FLOAT:
+    return builder.create<mlir::arith::ConstantOp>(
+        loc, builder.getF32FloatAttr(static_cast<float>(expr->as.literal_float.value)));
+
+  case AST_LITERAL_BOOL:
+    return builder.create<mlir::arith::ConstantOp>(
+        loc, builder.getBoolAttr(expr->as.literal_bool.value));
+
+  case AST_LITERAL_STRING: {
+    llvm::StringRef str = expr->as.literal_string.value ? expr->as.literal_string.value : "";
+    int64_t len = str.size();
+    auto memrefType = mlir::MemRefType::get({len + 1}, builder.getI8Type());
+    mlir::Value strMem = builder.create<mlir::memref::AllocaOp>(loc, memrefType);
+
+    for (int64_t i = 0; i <= len; ++i) {
+      mlir::Value idx = builder.create<mlir::arith::ConstantIndexOp>(loc, i);
+      char ch = (i < len) ? str[i] : '\0';
+      mlir::Value byteVal = builder.create<mlir::arith::ConstantOp>(
+          loc, builder.getI8IntegerAttr(ch));
+      builder.create<mlir::memref::StoreOp>(loc, byteVal, strMem, mlir::ValueRange{idx});
+    }
+    return strMem;
+  }
+
+  case AST_LVALUE_ID: {
+
+  }
+
+  case AST_CALL: {
+
+  }
+
+  case AST_BINARY_EXPR: {
+
+  }
+
+  case AST_UNARY_EXPR: {
+
+  }
+
+  case AST_CAST: {
+
+  }
+
+  default:
+  
+  }
+}
+
 }

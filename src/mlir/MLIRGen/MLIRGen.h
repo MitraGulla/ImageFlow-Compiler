@@ -46,6 +46,10 @@ public:
   mlir::OwningOpRef<mlir::ModuleOp> generateModule(AstNode *program);
   mlir::LogicalResult generateFunctionDecl(AstNode *fnNode);
   mlir::LogicalResult generateFunction(AstNode *fnNode);
+  mlir::LogicalResult generateBlock(AstNode *blockNode);
+  mlir::LogicalResult generateStatements(AstNodeList *stmts);
+  mlir::LogicalResult generateStatement(AstNode *stmt);
+  mlir::Value generateExpression(AstNode *expr);
 
   mlir::Type convertType(AstNode *typeNode);
   mlir::Location getLoc(SourceLoc loc);
