@@ -431,27 +431,152 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
   }
 
   case AST_LVALUE_ID: {
+    const char *name = expr->as.lvalue_id.name;
+    VariableInfo *var = lookupVariable(name);
+    if (!var) {
+      emitError(expr->loc, "Reference to undefined variable: " + llvm::Twine(name));
+      return nullptr;
+    }
+    if (var->kind == VarKind::SSAVariable || var->kind == VarKind::ArraySlot)
+      return var->value;
 
+    return loadScalar(loc, var->value);
   }
 
   case AST_CALL: {
-
+     if (expr->as.call.kind == CALL_CUSTOM) {
+      const char *fnName = expr->as.call.name;
+      auto callee = theModule.lookupSymbol<mlir::func::FuncOp>(fnName);
+      if (!callee) {
+        emitError(expr->loc, "Call to undeclared function: " + llvm::Twine(fnName));
+        return nullptr;
+      }
+      llvm::SmallVector<mlir::Value, 4> argVals;
+      for (AstNodeList *args = expr->as.call.args; args; args = args->next) {
+        if (args->node) {
+          mlir::Value argV = generateExpression(args->node);
+          if (!argV)
+            return nullptr;
+          argVals.push_back(argV);
+        }
+      }
+      auto callOp = builder.create<mlir::func::CallOp>(loc, callee, argVals);
+      return callOp.getNumResults() > 0 ? callOp.getResult(0) : nullptr;
+    }
+    emitError(expr->loc, "Built-in function call not supported: " + llvm::Twine(expr->as.call.name));
+    return nullptr;
   }
 
   case AST_BINARY_EXPR: {
+    BinaryOp op = expr->as.binary_expr.op;
+    mlir::Value lhs = generateExpression(expr->as.binary_expr.left);
+    mlir::Value rhs = generateExpression(expr->as.binary_expr.right);
+    if (!lhs || !rhs)
+      return nullptr;
 
+    bool isFp = lhs.getType().isF32() || rhs.getType().isF32();
+    if (isFp) {
+      if (lhs.getType().isInteger())
+        lhs = builder.create<mlir::arith::SIToFPOp>(loc, builder.getF32Type(), lhs);
+      if (rhs.getType().isInteger())
+        rhs = builder.create<mlir::arith::SIToFPOp>(loc, builder.getF32Type(), rhs);
+    }
+
+    switch (op) {
+    // Arithmetic
+
+    case BINOP_ADD:
+      return isFp ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, lhs, rhs));
+    case BINOP_SUB:
+      return isFp ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, lhs, rhs));
+    case BINOP_MUL:
+      return isFp ? mlir::Value(builder.create<mlir::arith::MulFOp>(loc, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::MulIOp>(loc, lhs, rhs));
+    case BINOP_DIV:
+      return isFp ? mlir::Value(builder.create<mlir::arith::DivFOp>(loc, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::DivSIOp>(loc, lhs, rhs));
+    case BINOP_MOD:
+      return builder.create<mlir::arith::RemSIOp>(loc, lhs, rhs);
+
+    // Comparisons
+    case BINOP_EQ:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OEQ, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, lhs, rhs));
+    case BINOP_NE:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::ONE, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::ne, lhs, rhs));
+    case BINOP_LT:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OLT, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::slt, lhs, rhs));
+    case BINOP_LE:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OLE, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sle, lhs, rhs));
+    case BINOP_GT:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OGT, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sgt, lhs, rhs));
+    case BINOP_GE:
+      return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OGE, lhs, rhs))
+                  : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sge, lhs, rhs));
+
+    // Bitwise
+    case BINOP_BIT_AND:
+      return builder.create<mlir::arith::AndIOp>(loc, lhs, rhs);
+    case BINOP_BIT_OR:
+      return builder.create<mlir::arith::OrIOp>(loc, lhs, rhs);
+    case BINOP_BIT_XOR:
+      return builder.create<mlir::arith::XOrIOp>(loc, lhs, rhs);
+
+    default:
+      emitError(expr->loc, "Unsupported binary operator: " + llvm::Twine(op));
+      return nullptr;
+    }
   }
 
   case AST_UNARY_EXPR: {
+    UnaryOp op = expr->as.unary_expr.op;
+    mlir::Value val = generateExpression(expr->as.unary_expr.operand);
+    if (!val)
+      return nullptr;
 
+    switch (op) {
+    case UNOP_NEG:
+      if (val.getType().isF32())
+        return builder.create<mlir::arith::NegFOp>(loc, val);
+      else {
+        mlir::Value zero = builder.create<mlir::arith::ConstantOp>(loc, builder.getZeroAttr(val.getType()));
+        return builder.create<mlir::arith::SubIOp>(loc, zero, val);
+      }
+    case UNOP_NOT: {
+      mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+      return builder.create<mlir::arith::XOrIOp>(loc, val, cTrue);
+    }
+    default:
+      emitError(expr->loc, "Unsupported unary operator: " + llvm::Twine(op));
+      return nullptr;
+    }
   }
 
   case AST_CAST: {
+    mlir::Value val = generateExpression(expr->as.cast.operand);
+    if (!val)
+      return nullptr;
+    mlir::Type dstType = convertType(expr->as.cast.target_type);
+    mlir::Type srcType = val.getType();
+    if (srcType == dstType)
+      return val;
 
+    if (srcType.isInteger() && dstType.isF32())
+      return builder.create<mlir::arith::SIToFPOp>(loc, dstType, val);
+    if (srcType.isF32() && dstType.isInteger())
+      return builder.create<mlir::arith::FPToSIOp>(loc, dstType, val);
+    return val;
   }
 
   default:
-  
+    emitError(expr->loc, "Unsupported expression: " + llvm::Twine(expr->kind));
+    return nullptr;
   }
 }
 
