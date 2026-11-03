@@ -145,3 +145,97 @@ mlir::OwningOpRef<mlir::ModuleOp> MLIRGenImpl::generateModule(AstNode *program) 
 
   return theModule;
 }
+
+mlir::LogicalResult MLIRGenImpl::generateFunctionDecl(AstNode *fnNode){
+    if (!fnNode || fnNode->kind != AST_FUNCTION_DECL)
+      return mlir::failure();
+  
+    auto loc = getLoc(fnNode->loc);
+    const char *name = fnNode->as.function_decl.name;
+    if (!name)
+      return mlir::failure();
+  
+    if (theModule.lookupSymbol<mlir::func::FuncOp>(name))
+      return mlir::success();
+  
+    llvm::SmallVector<mlir::Type, 4> paramTypes;
+    AstNodeList *p = fnNode->as.function_decl.params;
+    while (p) {
+      if (p->node && p->node->kind == AST_PARAM) {
+        paramTypes.push_back(convertType(p->node->as.param.type));
+      }
+      p = p->next;
+    }
+  
+    llvm::SmallVector<mlir::Type, 1> resultTypes;
+    AstNode *retType = fnNode->as.function_decl.return_type;
+    if (retType && !is_void(retType)) {
+      resultTypes.push_back(convertType(retType));
+    }
+  
+    auto funcType = builder.getFunctionType(paramTypes, resultTypes);
+    auto funcOp = mlir::func::FuncOp::create(loc, name, funcType);
+    theModule.push_back(funcOp);
+    return mlir::success();
+}
+  
+mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode){
+    if (!fnNode || fnNode->kind != AST_FUNCTION_DECL)
+      return mlir::failure();
+  
+    auto loc = getLoc(fnNode->loc);
+    const char *name = fnNode->as.function_decl.name;
+    auto funcOp = theModule.lookupSymbol<mlir::func::FuncOp>(name);
+    if (!funcOp) {
+      emitError(fnNode->loc, "Function declaration not found: " + llvm::Twine(name));
+      return mlir::failure();
+    }
+  
+    if (!fnNode->as.function_decl.body)
+      return mlir::success();
+  
+    mlir::Block *entryBlock = funcOp.addEntryBlock();
+    builder.setInsertionPointToStart(entryBlock);
+  
+    currentFuncOp = funcOp;
+    enterScope();
+  
+    AstNodeList *p = fnNode->as.function_decl.params;
+    for (auto arg : entryBlock->getArguments()) {
+      if (!p || !p->node)
+        break;
+      const char *paramName = p->node->as.param.name;
+      if (llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::PixelType, mlir::imageflow::KernelType>(arg.getType())) {
+        declareVariable(paramName, VarKind::SSAVariable, arg);
+      } else if (llvm::isa<mlir::MemRefType>(arg.getType())) {
+        declareVariable(paramName, VarKind::ArraySlot, arg);
+      } else {
+        mlir::Value slot = createAlloca(loc, arg.getType());
+        storeScalar(loc, arg, slot);
+        declareVariable(paramName, VarKind::ScalarSlot, slot);
+      }
+      p = p->next;
+    }
+  
+    if (mlir::failed(generateBlock(fnNode->as.function_decl.body))) {
+      exitScope();
+      return mlir::failure();
+    }
+  
+    mlir::Block *currBlock = builder.getBlock();
+    if (currBlock && (currBlock->empty() || !currBlock->back().hasTrait<mlir::OpTrait::IsTerminator>())) {
+      if (funcOp.getFunctionType().getNumResults() == 0) {
+        builder.create<mlir::func::ReturnOp>(loc);
+      } else {
+        mlir::Type retTy = funcOp.getFunctionType().getResult(0);
+        mlir::Value defaultRet = builder.create<mlir::arith::ConstantOp>(
+            loc, builder.getZeroAttr(retTy));
+        builder.create<mlir::func::ReturnOp>(loc, defaultRet);
+      }
+    }
+  
+    exitScope();
+    return mlir::success();
+}
+
+}

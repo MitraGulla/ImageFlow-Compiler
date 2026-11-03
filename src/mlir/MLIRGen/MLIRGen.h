@@ -44,6 +44,8 @@ public:
   ~MLIRGenImpl() = default;
 
   mlir::OwningOpRef<mlir::ModuleOp> generateModule(AstNode *program);
+  mlir::LogicalResult generateFunctionDecl(AstNode *fnNode);
+  mlir::LogicalResult generateFunction(AstNode *fnNode);
 
   mlir::Type convertType(AstNode *typeNode);
   mlir::Location getLoc(SourceLoc loc);
