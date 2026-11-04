@@ -10,6 +10,8 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -17,9 +19,9 @@
 #include <deque>
 
 extern "C" {
-#include "parser/ast.h"
-#include "sema/type_check.h"
-#include "sema/sema.h"
+  #include "parser/ast.h"
+  #include "sema/type_check.h"
+  #include "sema/sema.h"
 }
 
 #include "mlir/Dialect/ImageFlowDialect.h"
@@ -70,6 +72,18 @@ public:
   void declareVariable(llvm::StringRef name, VarKind kind, mlir::Value val);
   mlir::func::FuncOp lookupFunction(llvm::StringRef name);
 
+  struct LoopState {
+    mlir::Value breakFlag;
+    mlir::Value activeFlag;
+    bool isForLoop;
+    AstNode *updateStmt;
+    bool hasBreakContinue;
+  };
+
+  void appendYield(mlir::Location loc);
+  mlir::LogicalResult generateConditionalStatement(AstNode *stmt, mlir::Value active);
+  mlir::LogicalResult generateLoop(mlir::Location loc, AstNode *condNode, AstNode *bodyNode, AstNode *updateNode);
+
   mlir::OpBuilder &getBuilder() { return builder; }
   mlir::MLIRContext &getContext() { return context; }
   mlir::ModuleOp getModule() { return theModule; }
@@ -78,6 +92,7 @@ public:
   bool hasErrors() const { return errorCount > 0; }
 
   mlir::Value createAlloca(mlir::Location loc, mlir::Type elemType);
+  mlir::Value createAlloca(mlir::Location loc, mlir::MemRefType memrefType);
   mlir::Value loadScalar(mlir::Location loc, mlir::Value slot);
   void storeScalar(mlir::Location loc, mlir::Value val, mlir::Value slot);
   mlir::Value castType(mlir::Location loc, mlir::Value val, mlir::Type targetTy);
@@ -89,6 +104,7 @@ protected:
 
   std::deque<llvm::StringMap<VariableInfo>> scopes;
   mlir::func::FuncOp currentFuncOp;
+  llvm::SmallVector<LoopState, 4> loopStack;
   int errorCount = 0;
 };
 

@@ -3,9 +3,34 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "llvm/ADT/SmallVector.h"
 
 namespace mlir::imageflow {
+
+static bool hasBreakOrContinue(AstNode *node) {
+  if (!node)
+    return false;
+  if (node->kind == AST_BREAK || node->kind == AST_CONTINUE)
+    return true;
+  if (node->kind == AST_WHILE || node->kind == AST_FOR)
+    return false;
+  if (node->kind == AST_BLOCK) {
+    for (AstNodeList *curr = node->as.block.stmts; curr; curr = curr->next) {
+      if (hasBreakOrContinue(curr->node))
+        return true;
+    }
+    return false;
+  }
+  if (node->kind == AST_IF) {
+    if (hasBreakOrContinue(node->as.if_stmt.then_block))
+      return true;
+    if (hasBreakOrContinue(node->as.if_stmt.else_block))
+      return true;
+    return false;
+  }
+  return false;
+}
 
 static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Location loc, AssignOp op,
     mlir::Value oldVal, mlir::Value newVal, mlir::Type targetElemTy, MLIRGenImpl &gen) {
@@ -52,6 +77,7 @@ static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Locatio
 
   return gen.castType(loc, combinedVal, targetElemTy);
 }
+
 
 MLIRGenImpl::MLIRGenImpl(mlir::MLIRContext &ctx)
     : context(ctx), builder(&ctx) {
@@ -295,6 +321,118 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode) {
     return mlir::success();
 }
 
+void MLIRGenImpl::appendYield(mlir::Location loc) {
+  mlir::Block *currB = builder.getBlock();
+  if (currB && (currB->empty() || !currB->back().hasTrait<mlir::OpTrait::IsTerminator>())) {
+    builder.create<mlir::scf::YieldOp>(loc);
+  }
+}
+
+mlir::LogicalResult MLIRGenImpl::generateConditionalStatement(AstNode *stmt, mlir::Value active) {
+  auto loc = getLoc(stmt->loc);
+  auto ifOp = builder.create<mlir::scf::IfOp>(loc, active, false);
+  builder.setInsertionPointToStart(ifOp.thenBlock());
+  if (mlir::failed(generateStatement(stmt)))
+    return mlir::failure();
+  appendYield(loc);
+  builder.setInsertionPointAfter(ifOp);
+  return mlir::success();
+}
+
+mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
+    AstNode *condNode, AstNode *bodyNode, AstNode *updateNode) {
+
+  bool hasBC = hasBreakOrContinue(bodyNode);
+  mlir::Value breakFlag, activeFlag, cTrue;
+  if (hasBC) {
+    breakFlag = createAlloca(loc, builder.getI1Type());
+    activeFlag = createAlloca(loc, builder.getI1Type());
+    mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+    cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+    storeScalar(loc, cFalse, breakFlag);
+    loopStack.push_back({breakFlag, activeFlag, (updateNode != nullptr), updateNode, true});
+  }
+
+  auto whileOp = builder.create<mlir::scf::WhileOp>(loc, mlir::TypeRange{}, mlir::ValueRange{});
+
+  // condition evaluation block
+  mlir::Block *beforeBlock = builder.createBlock(&whileOp.getBefore());
+  builder.setInsertionPointToStart(beforeBlock);
+
+  mlir::Value condVal;
+  if (condNode) {
+    condVal = generateExpression(condNode);
+    if (!condVal) {
+      if (hasBC) loopStack.pop_back();
+      return mlir::failure();
+    }
+    if (condVal.getType() != builder.getI1Type()) {
+      emitError(condNode->loc, "Condition in loop must be of boolean type.");
+      if (hasBC) loopStack.pop_back();
+      return mlir::failure();
+    }
+  } else {
+    condVal = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+  }
+
+  mlir::Value loopCond = condVal;
+  if (hasBC) {
+    mlir::Value isBroken = loadScalar(loc, breakFlag);
+    mlir::Value notBroken = builder.create<mlir::arith::XOrIOp>(loc, isBroken, cTrue);
+    loopCond = builder.create<mlir::arith::AndIOp>(loc, condVal, notBroken);
+  }
+  builder.create<mlir::scf::ConditionOp>(loc, loopCond, mlir::ValueRange{});
+
+  // Loop body block
+  mlir::Block *afterBlock = builder.createBlock(&whileOp.getAfter());
+  builder.setInsertionPointToStart(afterBlock);
+  if (hasBC)
+    storeScalar(loc, cTrue, activeFlag);
+
+  if (bodyNode) {
+    if (mlir::failed(generateBlock(bodyNode))) {
+      if (hasBC) loopStack.pop_back();
+      return mlir::failure();
+    }
+  }
+
+  if (updateNode) {
+    mlir::Block *afterB = builder.getBlock();
+    if (afterB && (afterB->empty() || !afterB->back().hasTrait<mlir::OpTrait::IsTerminator>())) {
+      if (hasBC) {
+        mlir::Value currBroken = loadScalar(loc, breakFlag);
+        mlir::Value notBrk = builder.create<mlir::arith::XOrIOp>(loc, currBroken, cTrue);
+        auto ifUpd = builder.create<mlir::scf::IfOp>(loc, notBrk, false);
+        builder.setInsertionPointToStart(ifUpd.thenBlock());
+        if (updateNode->kind == AST_ASSIGN) {
+          if (mlir::failed(generateStatement(updateNode))) {
+            loopStack.pop_back();
+            return mlir::failure();
+          }
+        } else {
+          generateExpression(updateNode);
+        }
+        appendYield(loc);
+        builder.setInsertionPointAfter(ifUpd);
+      } else {
+        if (updateNode->kind == AST_ASSIGN) {
+          if (mlir::failed(generateStatement(updateNode))) {
+            return mlir::failure();
+          }
+        } else {
+          generateExpression(updateNode);
+        }
+      }
+    }
+  }
+
+  appendYield(loc);
+
+  if (hasBC) loopStack.pop_back();
+  builder.setInsertionPointAfter(whileOp);
+  return mlir::success();
+}
+
 mlir::LogicalResult MLIRGenImpl::generateBlock(AstNode *blockNode) {
   if (!blockNode)
     return mlir::success();
@@ -317,10 +455,17 @@ mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
     if (currB && !currB->empty() && currB->back().hasTrait<mlir::OpTrait::IsTerminator>())
       break;
 
-    if (mlir::failed(generateStatement(stmt)))
-      return mlir::failure();
+    if (!loopStack.empty() && loopStack.back().hasBreakContinue) {
+      auto loc = getLoc(stmt->loc);
+      mlir::Value active = loadScalar(loc, loopStack.back().activeFlag);
+      if (mlir::failed(generateConditionalStatement(stmt, active)))
+        return mlir::failure();
+    } else {
+      if (mlir::failed(generateStatement(stmt)))
+        return mlir::failure();
+    }
 
-    if (stmt->kind == AST_RETURN)
+    if (stmt->kind == AST_RETURN || stmt->kind == AST_BREAK || stmt->kind == AST_CONTINUE)
       break;
   }
   return mlir::success();
@@ -395,6 +540,72 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
   case AST_EXPR_STMT: {
     if (stmt->as.expr_stmt.expr)
       generateExpression(stmt->as.expr_stmt.expr);
+    return mlir::success();
+  }
+
+  case AST_IF: {
+    mlir::Value condVal = generateExpression(stmt->as.if_stmt.cond);
+    if (!condVal)
+      return mlir::failure();
+
+    if (condVal.getType() != builder.getI1Type()) {
+      emitError(stmt->loc, "Condition in 'if' statement must be of boolean type.");
+      return mlir::failure();
+    }
+
+    bool hasElse = (stmt->as.if_stmt.else_block != nullptr);
+    auto ifOp = builder.create<mlir::scf::IfOp>(loc, condVal, hasElse);
+
+    builder.setInsertionPointToStart(ifOp.thenBlock());
+    if (mlir::failed(generateBlock(stmt->as.if_stmt.then_block)))
+      return mlir::failure();
+    appendYield(loc);
+
+    if (hasElse) {
+      builder.setInsertionPointToStart(ifOp.elseBlock());
+      if (mlir::failed(generateBlock(stmt->as.if_stmt.else_block)))
+        return mlir::failure();
+      appendYield(loc);
+    }
+
+    builder.setInsertionPointAfter(ifOp);
+    return mlir::success();
+  }
+
+  case AST_WHILE: {
+    return generateLoop(loc, stmt->as.while_stmt.cond, stmt->as.while_stmt.body, nullptr);
+  }
+
+  case AST_FOR: {
+    ScopeGuard forScope(*this);
+    if (stmt->as.for_stmt.init) {
+      if (mlir::failed(generateStatement(stmt->as.for_stmt.init)))
+        return mlir::failure();
+    }
+
+    return generateLoop(loc, stmt->as.for_stmt.cond, stmt->as.for_stmt.body,
+                        stmt->as.for_stmt.update);
+  }
+
+  case AST_BREAK: {
+    if (loopStack.empty()) {
+      emitError(stmt->loc, "'break' statement outside loop");
+      return mlir::failure();
+    }
+    mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+    mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+    storeScalar(loc, cTrue, loopStack.back().breakFlag);
+    storeScalar(loc, cFalse, loopStack.back().activeFlag);
+    return mlir::success();
+  }
+
+  case AST_CONTINUE: {
+    if (loopStack.empty()) {
+      emitError(stmt->loc, "'continue' statement outside loop");
+      return mlir::failure();
+    }
+    mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+    storeScalar(loc, cFalse, loopStack.back().activeFlag);
     return mlir::success();
   }
 
