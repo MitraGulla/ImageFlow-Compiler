@@ -11,7 +11,7 @@
 
 namespace mlir::imageflow {
 
-mlir::OwningOpRef<mlir::ModuleOp> mlirGen(mlir::MLIRContext &context, AstNode *program) {
+mlir::OwningOpRef<mlir::ModuleOp> mlirGen(mlir::MLIRContext &context, AstNode *program, llvm::StringRef sourceFilename) {
   // Required dialects in context registry
   mlir::DialectRegistry registry;
   registry.insert<mlir::func::FuncDialect,
@@ -30,7 +30,7 @@ mlir::OwningOpRef<mlir::ModuleOp> mlirGen(mlir::MLIRContext &context, AstNode *p
     return nullptr;
   }
 
-  MLIRGenImpl generator(context);
+  MLIRGenImpl generator(context, sourceFilename);
 
   // Generate MLIR module
   mlir::OwningOpRef<mlir::ModuleOp> module = generator.generateModule(program);

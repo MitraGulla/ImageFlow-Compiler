@@ -30,6 +30,11 @@ extern "C" {
 
 namespace mlir::imageflow {
 
+class MLIRGenImpl;
+
+// Builtin image operation mlir code generator
+mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc);
+
 enum class VarKind {
   ScalarSlot,
   ArraySlot,
@@ -52,7 +57,7 @@ struct SsaVariableList {
 
 class MLIRGenImpl {
 public:
-  explicit MLIRGenImpl(mlir::MLIRContext &context);
+  explicit MLIRGenImpl(mlir::MLIRContext &context, llvm::StringRef sourceFile);
   ~MLIRGenImpl() = default;
 
   mlir::OwningOpRef<mlir::ModuleOp> generateModule(AstNode *program);
@@ -126,6 +131,7 @@ protected:
   mlir::MLIRContext &context;
   mlir::OpBuilder builder;
   mlir::ModuleOp theModule;
+  std::string sourceFilename;
 
   std::deque<llvm::StringMap<VariableInfo>> scopes;
   mlir::func::FuncOp currentFuncOp;
@@ -143,7 +149,7 @@ protected:
   int errorCount = 0;
 };
 
-mlir::OwningOpRef<mlir::ModuleOp> mlirGen(mlir::MLIRContext &context, AstNode *program);
+mlir::OwningOpRef<mlir::ModuleOp> mlirGen(mlir::MLIRContext &context, AstNode *program, llvm::StringRef sourceFilename);
 
 }
 
