@@ -175,10 +175,17 @@ VariableInfo *MLIRGenImpl::lookupVariable(llvm::StringRef name) {
   return nullptr;
 }
 
-void MLIRGenImpl::declareVariable(llvm::StringRef name, VarKind kind, mlir::Value val) {
+void MLIRGenImpl::declareVariable(llvm::StringRef name, VarKind kind, mlir::Value val, mlir::Type type) {
   if (!scopes.empty()) {
-    scopes.back()[name] = {kind, val};
+    mlir::Type varType = type ? type : (val ? val.getType() : nullptr);
+    scopes.back()[name] = {kind, val, varType};
   }
+}
+
+bool MLIRGenImpl::isSsaVar(llvm::StringRef name) {
+  if (auto *info = lookupVariable(name))
+    return info->kind == VarKind::SSAVariable;
+  return false;
 }
 
 mlir::Value MLIRGenImpl::loadScalar(mlir::Location loc, mlir::Value slot) {
@@ -321,11 +328,129 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode) {
     return mlir::success();
 }
 
-void MLIRGenImpl::appendYield(mlir::Location loc) {
+void MLIRGenImpl::appendYield(mlir::Location loc, mlir::ValueRange yields) {
   mlir::Block *currB = builder.getBlock();
   if (currB && (currB->empty() || !currB->back().hasTrait<mlir::OpTrait::IsTerminator>())) {
-    builder.create<mlir::scf::YieldOp>(loc);
+    if (yields.empty()) {
+      builder.create<mlir::scf::YieldOp>(loc);
+    } else {
+      builder.create<mlir::scf::YieldOp>(loc, yields);
+    }
   }
+}
+
+llvm::SmallVector<mlir::Value, 4> MLIRGenImpl::getSsaValues(const llvm::SmallVectorImpl<std::string> &names) {
+  llvm::SmallVector<mlir::Value, 4> vals;
+  vals.reserve(names.size());
+  for (const auto &name : names) {
+    if (auto *var = lookupVariable(name)) {
+      if (var->value) {
+        vals.push_back(var->value);
+      } else {
+        emitError({1, 1, 1, 1}, "Variable '" + llvm::Twine(name) + "' used before being initialized");
+      }
+    }
+  }
+  return vals;
+}
+
+void MLIRGenImpl::setSsaValues(const llvm::SmallVectorImpl<std::string> &names, mlir::ValueRange values) {
+  assert(names.size() == values.size() && "Size mismatch");
+  for (size_t i = 0; i < names.size(); ++i) {
+    if (auto *var = lookupVariable(names[i]))
+      var->value = values[i];
+  }
+}
+
+void MLIRGenImpl::collectAssignedVariables( AstNode *node, std::vector<llvm::DenseSet<llvm::StringRef>> &localScopeStack,
+    llvm::DenseSet<llvm::StringRef> &assignedOuterVars) {
+  if (!node) return;
+
+  switch (node->kind) {
+  case AST_BLOCK: {
+    localScopeStack.emplace_back();
+    for (AstNodeList *stmts = node->as.block.stmts; stmts; stmts = stmts->next) {
+      collectAssignedVariables(stmts->node, localScopeStack, assignedOuterVars);
+    }
+    localScopeStack.pop_back();
+    break;
+  }
+  case AST_VAR_DECL: {
+    const char *name = node->as.var_decl.name;
+    if (name && !localScopeStack.empty()) {
+      localScopeStack.back().insert(name);
+    }
+    break;
+  }
+  case AST_ASSIGN: {
+    AstNode *target = node->as.assign.target;
+    if (target && target->kind == AST_LVALUE_ID && target->as.lvalue_id.name) {
+      llvm::StringRef name = target->as.lvalue_id.name;
+      bool isLocal = false;
+      for (const auto &scope : localScopeStack) {
+        if (scope.count(name)) {
+          isLocal = true;
+          break;
+        }
+      }
+      if (!isLocal) {
+        assignedOuterVars.insert(name);
+      }
+    }
+    break;
+  }
+  case AST_IF: {
+    collectAssignedVariables(node->as.if_stmt.then_block, localScopeStack, assignedOuterVars);
+    if (node->as.if_stmt.else_block)
+      collectAssignedVariables(node->as.if_stmt.else_block, localScopeStack, assignedOuterVars);
+    break;
+  }
+  case AST_FOR: {
+    localScopeStack.emplace_back();
+    if (node->as.for_stmt.init)
+      collectAssignedVariables(node->as.for_stmt.init, localScopeStack, assignedOuterVars);
+    if (node->as.for_stmt.body)
+      collectAssignedVariables(node->as.for_stmt.body, localScopeStack, assignedOuterVars);
+    if (node->as.for_stmt.update)
+      collectAssignedVariables(node->as.for_stmt.update, localScopeStack, assignedOuterVars);
+    localScopeStack.pop_back();
+    break;
+  }
+  case AST_WHILE: {
+    if (node->as.while_stmt.body)
+      collectAssignedVariables(node->as.while_stmt.body, localScopeStack, assignedOuterVars);
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+SsaVariableList MLIRGenImpl::collectModifiedSsaVars(const llvm::SmallVectorImpl<AstNode *> &nodes) {
+  SsaVariableList result;
+  llvm::DenseSet<llvm::StringRef> assignedOuterVars;
+  std::vector<llvm::DenseSet<llvm::StringRef>> localScopeStack;
+
+  for (auto *node : nodes) {
+    if (node)
+      collectAssignedVariables(node, localScopeStack, assignedOuterVars);
+  }
+
+  for (auto varName : assignedOuterVars) {
+    if (auto *info = lookupVariable(varName)) {
+      if (info->kind == VarKind::SSAVariable) {
+        if (!info->value) {
+          emitError(nodes.empty() ? SourceLoc{1, 1, 1, 1} : nodes[0]->loc,
+                    "Variable '" + varName + "' is branched or modified without being initialized.");
+          continue;
+        }
+        result.names.push_back(varName.str());
+        result.types.push_back(info->value.getType());
+        result.values.push_back(info->value);
+      }
+    }
+  }
+  return result;
 }
 
 mlir::LogicalResult MLIRGenImpl::generateConditionalStatement(AstNode *stmt, mlir::Value active) {
@@ -339,8 +464,11 @@ mlir::LogicalResult MLIRGenImpl::generateConditionalStatement(AstNode *stmt, mli
   return mlir::success();
 }
 
-mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
-    AstNode *condNode, AstNode *bodyNode, AstNode *updateNode) {
+mlir::LogicalResult MLIRGenImpl::generateLoop(mlir::Location loc,
+    AstNode *condNode, AstNode *bodyNode, AstNode *updateNode,
+    const llvm::SmallVectorImpl<AstNode *> &nodesToScan) {
+
+  SsaVariableList loopVars = collectModifiedSsaVars(nodesToScan);
 
   bool hasBC = hasBreakOrContinue(bodyNode);
   mlir::Value breakFlag, activeFlag, cTrue;
@@ -353,11 +481,15 @@ mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
     loopStack.push_back({breakFlag, activeFlag, (updateNode != nullptr), updateNode, true});
   }
 
-  auto whileOp = builder.create<mlir::scf::WhileOp>(loc, mlir::TypeRange{}, mlir::ValueRange{});
+  auto whileOp = builder.create<mlir::scf::WhileOp>(loc, loopVars.types, loopVars.values);
 
-  // condition evaluation block
+  // before block: condition evaluation and break check
   mlir::Block *beforeBlock = builder.createBlock(&whileOp.getBefore());
+
+  for (auto ty : loopVars.types)
+    beforeBlock->addArgument(ty, loc);
   builder.setInsertionPointToStart(beforeBlock);
+  setSsaValues(loopVars.names, beforeBlock->getArguments());
 
   mlir::Value condVal;
   if (condNode) {
@@ -381,11 +513,15 @@ mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
     mlir::Value notBroken = builder.create<mlir::arith::XOrIOp>(loc, isBroken, cTrue);
     loopCond = builder.create<mlir::arith::AndIOp>(loc, condVal, notBroken);
   }
-  builder.create<mlir::scf::ConditionOp>(loc, loopCond, mlir::ValueRange{});
+  builder.create<mlir::scf::ConditionOp>(loc, loopCond, beforeBlock->getArguments());
 
-  // Loop body block
+  // after block: loop body followed by update
   mlir::Block *afterBlock = builder.createBlock(&whileOp.getAfter());
+  for (auto ty : loopVars.types)
+    afterBlock->addArgument(ty, loc);
+
   builder.setInsertionPointToStart(afterBlock);
+  setSsaValues(loopVars.names, afterBlock->getArguments());
   if (hasBC)
     storeScalar(loc, cTrue, activeFlag);
 
@@ -426,10 +562,11 @@ mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
     }
   }
 
-  appendYield(loc);
+  appendYield(loc, getSsaValues(loopVars.names));
 
   if (hasBC) loopStack.pop_back();
   builder.setInsertionPointAfter(whileOp);
+  setSsaValues(loopVars.names, whileOp.getResults());
   return mlir::success();
 }
 
@@ -496,6 +633,19 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
 
   case AST_VAR_DECL: {
     const char *varName = stmt->as.var_decl.name;
+    if (is_image(stmt->as.var_decl.type) || is_pixel(stmt->as.var_decl.type) || is_kernel(stmt->as.var_decl.type)) {
+      mlir::Type domType = convertType(stmt->as.var_decl.type);
+      if (stmt->as.var_decl.init_expr) {
+        mlir::Value val = generateExpression(stmt->as.var_decl.init_expr);
+        if (!val)
+          return mlir::failure();
+        declareVariable(varName, VarKind::SSAVariable, val, domType);
+      } else {
+        declareVariable(varName, VarKind::SSAVariable, nullptr, domType);
+      }
+      return mlir::success();
+    }
+
     mlir::Type type = convertType(stmt->as.var_decl.type);
     if (!type || llvm::isa<mlir::NoneType>(type)) {
       emitError(stmt->loc, "Invalid variable type");
@@ -531,6 +681,35 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
     if (!var) {
       emitError(target->loc, "Undefined variable: " + llvm::Twine(idName));
       return mlir::failure();
+    }
+
+    if (var->kind == VarKind::SSAVariable) {
+      if (stmt->as.assign.op == ASSIGN_PLAIN) {
+        var->value = newVal;
+        return mlir::success();
+      } else {
+        mlir::Value oldVal = var->value;
+        mlir::Value combinedVal;
+        switch (stmt->as.assign.op) {
+        case ASSIGN_ADD:
+          combinedVal = builder.create<mlir::imageflow::AddOp>(loc, oldVal.getType(), oldVal, newVal);
+          break;
+        case ASSIGN_SUB:
+          combinedVal = builder.create<mlir::imageflow::SubOp>(loc, oldVal.getType(), oldVal, newVal);
+          break;
+        case ASSIGN_MUL:
+          combinedVal = builder.create<mlir::imageflow::MulOp>(loc, oldVal.getType(), oldVal, newVal);
+          break;
+        case ASSIGN_DIV:
+          combinedVal = builder.create<mlir::imageflow::DivOp>(loc, oldVal.getType(), oldVal, newVal);
+          break;
+        default:
+          emitError(target->loc, "Unsupported compound assignment operator on domain type.");
+          return mlir::failure();
+        }
+        var->value = combinedVal;
+        return mlir::success();
+      }
     }
 
     mlir::Value slot = var->value;
@@ -601,27 +780,62 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       return mlir::failure();
     }
 
-    bool hasElse = (stmt->as.if_stmt.else_block != nullptr);
-    auto ifOp = builder.create<mlir::scf::IfOp>(loc, condVal, hasElse);
+    llvm::SmallVector<AstNode *, 2> ifBranches;
+    if (stmt->as.if_stmt.then_block)
+      ifBranches.push_back(stmt->as.if_stmt.then_block);
+    if (stmt->as.if_stmt.else_block)
+      ifBranches.push_back(stmt->as.if_stmt.else_block);
 
+    SsaVariableList ssaVars = collectModifiedSsaVars(ifBranches);
+
+    if (ssaVars.empty()) {
+      bool hasElse = (stmt->as.if_stmt.else_block != nullptr);
+      auto ifOp = builder.create<mlir::scf::IfOp>(loc, condVal, hasElse);
+
+      builder.setInsertionPointToStart(ifOp.thenBlock());
+      if (mlir::failed(generateBlock(stmt->as.if_stmt.then_block)))
+        return mlir::failure();
+      appendYield(loc);
+
+      if (hasElse) {
+        builder.setInsertionPointToStart(ifOp.elseBlock());
+        if (mlir::failed(generateBlock(stmt->as.if_stmt.else_block)))
+          return mlir::failure();
+        appendYield(loc);
+      }
+
+      builder.setInsertionPointAfter(ifOp);
+      return mlir::success();
+    }
+
+    llvm::SmallVector<mlir::Value, 4> preIfSsa = ssaVars.values;
+    auto ifOp = builder.create<mlir::scf::IfOp>(loc, ssaVars.types, condVal, true);
+
+    // if then branch
     builder.setInsertionPointToStart(ifOp.thenBlock());
     if (mlir::failed(generateBlock(stmt->as.if_stmt.then_block)))
       return mlir::failure();
-    appendYield(loc);
+    appendYield(loc, getSsaValues(ssaVars.names));
 
-    if (hasElse) {
-      builder.setInsertionPointToStart(ifOp.elseBlock());
+    // else branch: restore previous if values before running else
+    setSsaValues(ssaVars.names, preIfSsa);
+    builder.setInsertionPointToStart(ifOp.elseBlock());
+    if (stmt->as.if_stmt.else_block) {
       if (mlir::failed(generateBlock(stmt->as.if_stmt.else_block)))
         return mlir::failure();
-      appendYield(loc);
     }
+    appendYield(loc, getSsaValues(ssaVars.names));
 
     builder.setInsertionPointAfter(ifOp);
+    setSsaValues(ssaVars.names, ifOp.getResults());
     return mlir::success();
   }
 
   case AST_WHILE: {
-    return generateLoop(loc, stmt->as.while_stmt.cond, stmt->as.while_stmt.body, nullptr);
+    llvm::SmallVector<AstNode *, 1> loopNodes;
+    if (stmt->as.while_stmt.body)
+      loopNodes.push_back(stmt->as.while_stmt.body);
+    return generateLoop(loc, stmt->as.while_stmt.cond, stmt->as.while_stmt.body, nullptr, loopNodes);
   }
 
   case AST_FOR: {
@@ -631,8 +845,14 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
         return mlir::failure();
     }
 
+    llvm::SmallVector<AstNode *, 2> loopNodes;
+    if (stmt->as.for_stmt.body)
+      loopNodes.push_back(stmt->as.for_stmt.body);
+    if (stmt->as.for_stmt.update)
+      loopNodes.push_back(stmt->as.for_stmt.update);
+
     return generateLoop(loc, stmt->as.for_stmt.cond, stmt->as.for_stmt.body,
-                        stmt->as.for_stmt.update);
+                        stmt->as.for_stmt.update, loopNodes);
   }
 
   case AST_BREAK: {
