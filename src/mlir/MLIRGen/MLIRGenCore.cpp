@@ -100,13 +100,13 @@ static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Locatio
 }
 
 
-MLIRGenImpl::MLIRGenImpl(mlir::MLIRContext &ctx)
-    : context(ctx), builder(&ctx) {
+MLIRGenImpl::MLIRGenImpl(mlir::MLIRContext &ctx, llvm::StringRef sourceFile)
+    : context(ctx), builder(&ctx), sourceFilename(sourceFile.str()) {
   theModule = mlir::ModuleOp::create(builder.getUnknownLoc());
 }
 
 mlir::Location MLIRGenImpl::getLoc(SourceLoc loc) {
-  return mlir::FileLineColLoc::get(builder.getStringAttr("source.if"),
+  return mlir::FileLineColLoc::get(builder.getStringAttr(sourceFilename),
                                    loc.first_line > 0 ? loc.first_line : 1,
                                    loc.first_column > 0 ? loc.first_column : 1);
 }
@@ -118,15 +118,8 @@ void MLIRGenImpl::emitError(SourceLoc loc, const llvm::Twine &message) {
 
 mlir::Value MLIRGenImpl::createAlloca(mlir::Location loc, mlir::Type elemType) {
   mlir::OpBuilder::InsertionGuard guard(builder);
-  mlir::Block *curr = builder.getBlock();
-  if (curr) {
-    mlir::Operation *parentOp = curr->getParentOp();
-    while (parentOp && !llvm::isa<mlir::func::FuncOp>(parentOp)) {
-      parentOp = parentOp->getParentOp();
-    }
-    if (parentOp && parentOp->getNumRegions() > 0 && !parentOp->getRegion(0).empty()) {
-      builder.setInsertionPointToStart(&parentOp->getRegion(0).front());
-    }
+  if (currentFuncOp && !currentFuncOp.getBody().empty()) {
+    builder.setInsertionPointToStart(&currentFuncOp.getBody().front());
   }
   auto memrefType = mlir::MemRefType::get({1}, elemType);
   return builder.create<mlir::memref::AllocaOp>(loc, memrefType);
@@ -134,15 +127,8 @@ mlir::Value MLIRGenImpl::createAlloca(mlir::Location loc, mlir::Type elemType) {
 
 mlir::Value MLIRGenImpl::createAlloca(mlir::Location loc, mlir::MemRefType memrefType) {
   mlir::OpBuilder::InsertionGuard guard(builder);
-  mlir::Block *curr = builder.getBlock();
-  if (curr) {
-    mlir::Operation *parentOp = curr->getParentOp();
-    while (parentOp && !llvm::isa<mlir::func::FuncOp>(parentOp)) {
-      parentOp = parentOp->getParentOp();
-    }
-    if (parentOp && parentOp->getNumRegions() > 0 && !parentOp->getRegion(0).empty()) {
-      builder.setInsertionPointToStart(&parentOp->getRegion(0).front());
-    }
+  if (currentFuncOp && !currentFuncOp.getBody().empty()) {
+    builder.setInsertionPointToStart(&currentFuncOp.getBody().front());
   }
   return builder.create<mlir::memref::AllocaOp>(loc, memrefType);
 }
@@ -554,12 +540,30 @@ SsaVariableList MLIRGenImpl::collectModifiedSsaVars(const llvm::SmallVectorImpl<
 
 mlir::LogicalResult MLIRGenImpl::generateConditionalStatement(AstNode *stmt, mlir::Value active) {
   auto loc = getLoc(stmt->loc);
-  auto ifOp = builder.create<mlir::scf::IfOp>(loc, active, false);
-  builder.setInsertionPointToStart(ifOp.thenBlock());
-  if (mlir::failed(generateStatement(stmt)))
-    return mlir::failure();
-  appendYield(loc);
-  builder.setInsertionPointAfter(ifOp);
+  llvm::SmallVector<AstNode *, 1> stmtNodes{stmt};
+  SsaVariableList modifiedVars = collectModifiedSsaVars(stmtNodes);
+
+  if (modifiedVars.empty()) {
+    auto ifOp = builder.create<mlir::scf::IfOp>(loc, active, false);
+    builder.setInsertionPointToStart(ifOp.thenBlock());
+    if (mlir::failed(generateStatement(stmt)))
+      return mlir::failure();
+    appendYield(loc);
+    builder.setInsertionPointAfter(ifOp);
+  } else {
+    llvm::SmallVector<mlir::Value, 4> preIfSsa = modifiedVars.values;
+    auto ifOp = builder.create<mlir::scf::IfOp>(loc, modifiedVars.types, active, true /* hasElse */);
+    builder.setInsertionPointToStart(ifOp.thenBlock());
+    if (mlir::failed(generateStatement(stmt)))
+      return mlir::failure();
+    appendYield(loc, getSsaValues(modifiedVars.names));
+
+    builder.setInsertionPointToStart(ifOp.elseBlock());
+    builder.create<mlir::scf::YieldOp>(loc, preIfSsa);
+
+    builder.setInsertionPointAfter(ifOp);
+    setSsaValues(modifiedVars.names, ifOp.getResults());
+  }
   return mlir::success();
 }
 
@@ -833,6 +837,18 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       return mlir::success();
     }
 
+    if (is_array(stmt->as.var_decl.type)) {
+      if (stmt->as.var_decl.init_expr) {
+        mlir::Value arrVal = generateExpression(stmt->as.var_decl.init_expr);
+        if (!arrVal)
+          return mlir::failure();
+        declareVariable(varName, VarKind::ArraySlot, arrVal);
+        return mlir::success();
+      }
+      emitError(stmt->loc, "Array declaration requires initializer");
+      return mlir::failure();
+    }
+
     if (is_image(stmt->as.var_decl.type) || is_pixel(stmt->as.var_decl.type) || is_kernel(stmt->as.var_decl.type)) {
       mlir::Type domType = convertType(stmt->as.var_decl.type);
       if (stmt->as.var_decl.init_expr) {
@@ -912,6 +928,16 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       }
     }
 
+    if (var->kind == VarKind::ArraySlot) {
+      if (stmt->as.assign.op == ASSIGN_PLAIN) {
+        var->value = newVal;
+        return mlir::success();
+      } else {
+        emitError(target->loc, "Compound assignment not supported on arrays.");
+        return mlir::failure();
+      }
+    }
+
     mlir::Value slot = var->value;
     auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
     mlir::Type slotElemTy = memTy.getElementType();
@@ -965,8 +991,12 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
 }
 
   case AST_EXPR_STMT: {
-    if (stmt->as.expr_stmt.expr)
+    if (stmt->as.expr_stmt.expr) {
+      int prevErrors = errorCount;
       generateExpression(stmt->as.expr_stmt.expr);
+      if (errorCount > prevErrors)
+        return mlir::failure();
+    }
     return mlir::success();
   }
 
@@ -1102,10 +1132,7 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       mlir::Block *currB = builder.getBlock();
       bool insideRegion = currB && currB->getParentOp() != currentFuncOp;
       if (insideRegion) {
-        if (retVal)
-          builder.create<mlir::scf::YieldOp>(loc, retVal);
-        else
-          appendYield(loc);
+        appendYield(loc);
       } else {
         if (retVal)
           builder.create<mlir::func::ReturnOp>(loc, retVal);
@@ -1337,18 +1364,96 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
       }
 
       auto callOp = builder.create<mlir::func::CallOp>(loc, callee, argVals);
-      return callOp.getNumResults() > 0 ? callOp.getResult(0) : nullptr;
+      if (callOp.getNumResults() > 0)
+        return callOp.getResult(0);
+      return nullptr;
     }
-    emitError(expr->loc, "Built-in function call not supported: " + llvm::Twine(expr->as.call.name));
-    return nullptr;
+    return generateImageOp(*this, expr->as.call, expr->loc);
   }
 
   case AST_BINARY_EXPR: {
     BinaryOp op = expr->as.binary_expr.op;
+
+    // Logical AND operator
+    if (op == BINOP_AND) {
+      mlir::Value lhs = generateExpression(expr->as.binary_expr.left);
+      if (!lhs)
+        return nullptr;
+      if (lhs.getType() != builder.getI1Type()) {
+        emitError(expr->loc, "Left operand of '&&' must be of boolean type.");
+        return nullptr;
+      }
+      auto ifOp = builder.create<mlir::scf::IfOp>(loc, builder.getI1Type(), lhs, true);
+      builder.setInsertionPointToStart(ifOp.thenBlock());
+      mlir::Value rhs = generateExpression(expr->as.binary_expr.right);
+      if (!rhs)
+        return nullptr;
+      if (rhs.getType() != builder.getI1Type()) {
+        emitError(expr->loc, "Right operand of '&&' must be of boolean type.");
+        return nullptr;
+      }
+      builder.create<mlir::scf::YieldOp>(loc, rhs);
+
+      builder.setInsertionPointToStart(ifOp.elseBlock());
+      mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+      builder.create<mlir::scf::YieldOp>(loc, cFalse);
+
+      builder.setInsertionPointAfter(ifOp);
+      return ifOp.getResult(0);
+    }
+
+    // Logical OR operator
+    if (op == BINOP_OR) {
+      mlir::Value lhs = generateExpression(expr->as.binary_expr.left);
+      if (!lhs)
+        return nullptr;
+      if (lhs.getType() != builder.getI1Type()) {
+        emitError(expr->loc, "Left operand of '||' must be of boolean type.");
+        return nullptr;
+      }
+      auto ifOp = builder.create<mlir::scf::IfOp>(loc, builder.getI1Type(), lhs, true);
+      builder.setInsertionPointToStart(ifOp.thenBlock());
+      mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+      builder.create<mlir::scf::YieldOp>(loc, cTrue);
+
+      builder.setInsertionPointToStart(ifOp.elseBlock());
+      mlir::Value rhs = generateExpression(expr->as.binary_expr.right);
+      if (!rhs)
+        return nullptr;
+      if (rhs.getType() != builder.getI1Type()) {
+        emitError(expr->loc, "Right operand of '||' must be of boolean type.");
+        return nullptr;
+      }
+      builder.create<mlir::scf::YieldOp>(loc, rhs);
+
+      builder.setInsertionPointAfter(ifOp);
+      return ifOp.getResult(0);
+    }
+
     mlir::Value lhs = generateExpression(expr->as.binary_expr.left);
     mlir::Value rhs = generateExpression(expr->as.binary_expr.right);
     if (!lhs || !rhs)
       return nullptr;
+
+    // Image and Pixel arithmetic
+    if (llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::PixelType>(lhs.getType()) ||
+        llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::PixelType>(rhs.getType())) {
+      mlir::Type resTy = llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::PixelType>(lhs.getType())
+                             ? lhs.getType()
+                             : rhs.getType();
+      switch (op) {
+      case BINOP_ADD:
+        return builder.create<mlir::imageflow::AddOp>(loc, resTy, lhs, rhs);
+      case BINOP_SUB:
+        return builder.create<mlir::imageflow::SubOp>(loc, resTy, lhs, rhs);
+      case BINOP_MUL:
+        return builder.create<mlir::imageflow::MulOp>(loc, resTy, lhs, rhs);
+      case BINOP_DIV:
+        return builder.create<mlir::imageflow::DivOp>(loc, resTy, lhs, rhs);
+      default:
+        break;
+      }
+    }
 
     bool isFp = lhs.getType().isF32() || rhs.getType().isF32();
     if (isFp) {
@@ -1395,10 +1500,12 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
       return isFp ? mlir::Value(builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OGE, lhs, rhs))
                   : mlir::Value(builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sge, lhs, rhs));
 
-    // Bitwise
+    // Bitwise and logical
     case BINOP_BIT_AND:
+    case BINOP_AND:
       return builder.create<mlir::arith::AndIOp>(loc, lhs, rhs);
     case BINOP_BIT_OR:
+    case BINOP_OR:
       return builder.create<mlir::arith::OrIOp>(loc, lhs, rhs);
     case BINOP_BIT_XOR:
       return builder.create<mlir::arith::XOrIOp>(loc, lhs, rhs);
@@ -1411,7 +1518,44 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
 
   case AST_UNARY_EXPR: {
     UnaryOp op = expr->as.unary_expr.op;
-    mlir::Value val = generateExpression(expr->as.unary_expr.operand);
+    AstNode *operand = expr->as.unary_expr.operand;
+
+    // Increment and decrement operators
+    if (op == UNOP_PRE_INC || op == UNOP_POST_INC || op == UNOP_PRE_DEC || op == UNOP_POST_DEC) {
+      if (!operand || operand->kind != AST_LVALUE_ID) {
+        emitError(expr->loc, "Increment/decrement requires lvalue identifier.");
+        return nullptr;
+      }
+      const char *varName = operand->as.lvalue_id.name;
+      VariableInfo *var = lookupVariable(varName);
+      if (!var) {
+        emitError(expr->loc, "Undefined variable: " + llvm::Twine(varName));
+        return nullptr;
+      }
+      if (var->kind != VarKind::ScalarSlot) {
+        emitError(expr->loc, "Increment/decrement only supported on scalar variables.");
+        return nullptr;
+      }
+      mlir::Value slot = var->value;
+      mlir::Value oldVal = loadScalar(loc, slot);
+      mlir::Value c1 = builder.create<mlir::arith::ConstantOp>(
+          loc, builder.getOneAttr(oldVal.getType()));
+
+      mlir::Value newVal;
+      if (op == UNOP_PRE_INC || op == UNOP_POST_INC) {
+        newVal = oldVal.getType().isF32()
+                     ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, oldVal, c1))
+                     : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, oldVal, c1));
+      } else {
+        newVal = oldVal.getType().isF32()
+                     ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, oldVal, c1))
+                     : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, oldVal, c1));
+      }
+      storeScalar(loc, newVal, slot);
+      return (op == UNOP_PRE_INC || op == UNOP_PRE_DEC) ? newVal : oldVal;
+    }
+
+    mlir::Value val = generateExpression(operand);
     if (!val)
       return nullptr;
 
@@ -1424,6 +1568,10 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
         return builder.create<mlir::arith::SubIOp>(loc, zero, val);
       }
     case UNOP_NOT: {
+      if (val.getType() != builder.getI1Type()) {
+        emitError(expr->loc, "Operand of '!' must be of boolean type.");
+        return nullptr;
+      }
       mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
       return builder.create<mlir::arith::XOrIOp>(loc, val, cTrue);
     }
