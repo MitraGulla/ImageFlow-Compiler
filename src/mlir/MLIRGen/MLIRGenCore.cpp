@@ -433,6 +433,19 @@ mlir::LogicalResult MLIRGenImpl::generateLoop( mlir::Location loc,
   return mlir::success();
 }
 
+AstNode *MLIRGenImpl::collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNode *> &indices) {
+  AstNode *curr = expr;
+  llvm::SmallVector<AstNode *, 4> rev;
+  while (curr && curr->kind == AST_INDEX) {
+    rev.push_back(curr->as.index.index);
+    curr = curr->as.index.base;
+  }
+  for (int i = (int)rev.size() - 1; i >= 0; --i) {
+    indices.push_back(rev[i]);
+  }
+  return curr;
+}
+
 mlir::LogicalResult MLIRGenImpl::generateBlock(AstNode *blockNode) {
   if (!blockNode)
     return mlir::success();
@@ -505,21 +518,20 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
 
   case AST_ASSIGN: {
     AstNode *target = stmt->as.assign.target;
-    if (!target || target->kind != AST_LVALUE_ID) {
-      emitError(stmt->loc, "Invalid assignment target");
+    if (!target)
       return mlir::failure();
-    }
 
+    mlir::Value newVal = generateExpression(stmt->as.assign.value);
+    if (!newVal)
+      return mlir::failure();
+
+  if (target->kind == AST_LVALUE_ID) {
     const char *idName = target->as.lvalue_id.name;
     VariableInfo *var = lookupVariable(idName);
     if (!var) {
       emitError(target->loc, "Undefined variable: " + llvm::Twine(idName));
       return mlir::failure();
     }
-
-    mlir::Value newVal = generateExpression(stmt->as.assign.value);
-    if (!newVal)
-      return mlir::failure();
 
     mlir::Value slot = var->value;
     auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
@@ -535,7 +547,43 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       storeScalar(loc, combinedVal, slot);
     }
     return mlir::success();
-  }
+    } else if (target->kind == AST_INDEX) {
+      llvm::SmallVector<AstNode *, 4> idxNodes;
+      AstNode *base = collectIndices(target, idxNodes);
+      if (!base || base->kind != AST_LVALUE_ID) {
+        emitError(target->loc, "Invalid indexing target.");
+        return mlir::failure();
+      }
+      VariableInfo *var = lookupVariable(base->as.lvalue_id.name);
+      if (!var) {
+        emitError(target->loc, "Array indexing on undefined variable: " + llvm::Twine(base->as.lvalue_id.name));
+        return mlir::failure();
+      }
+      mlir::Value slot = var->value;
+      llvm::SmallVector<mlir::Value, 4> idxVals;
+      for (auto *ie : idxNodes) {
+        mlir::Value iv = generateExpression(ie);
+        if (!iv)
+          return mlir::failure();
+        idxVals.push_back(builder.create<mlir::arith::IndexCastOp>(loc, builder.getIndexType(), iv));
+      }
+      auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
+      mlir::Type elemTy = memTy.getElementType();
+      if (stmt->as.assign.op == ASSIGN_PLAIN) {
+        newVal = castType(loc, newVal, elemTy);
+        builder.create<mlir::memref::StoreOp>(loc, newVal, slot, idxVals);
+      } else {
+        mlir::Value oldVal = builder.create<mlir::memref::LoadOp>(loc, slot, idxVals);
+        mlir::Value combinedVal = emitCompoundScalarOp(
+            builder, loc, stmt->as.assign.op, oldVal, newVal, elemTy, *this);
+        builder.create<mlir::memref::StoreOp>(loc, combinedVal, slot, idxVals);
+      }
+      return mlir::success();
+    }
+
+  emitError(target->loc, "Unsupported assignment target kind.");
+  return mlir::failure();
+}
 
   case AST_EXPR_STMT: {
     if (stmt->as.expr_stmt.expr)
@@ -667,6 +715,128 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
     return strMem;
   }
 
+  case AST_ARRAY: {
+    AstNodeList *elems = expr->as.array.elements;
+    if (!elems) {
+      emitError(expr->loc, "Array literal cannot be empty");
+      return nullptr;
+    }
+
+    if (elems->node && elems->node->kind == AST_ARRAY) {
+      int64_t rows = expr->as.array.size;
+      int64_t cols = elems->node->as.array.size;
+      mlir::Type innerElemType;
+      llvm::SmallVector<mlir::Value, 16> flatVals;
+      AstNodeList *rowList = elems;
+      while (rowList) {
+        if (rowList->node && rowList->node->kind == AST_ARRAY) {
+          AstNodeList *colList = rowList->node->as.array.elements;
+          while (colList) {
+            if (colList->node) {
+              mlir::Value v = generateExpression(colList->node);
+              if (!v)
+                return nullptr;
+              flatVals.push_back(v);
+              if (!innerElemType)
+                innerElemType = v.getType();
+            }
+            colList = colList->next;
+          }
+        }
+        rowList = rowList->next;
+      }
+      if (!innerElemType || llvm::isa<mlir::NoneType>(innerElemType)) {
+        emitError(expr->loc, "Unable to determine element type of 2D array");
+        return nullptr;
+      }
+
+      auto memrefType = mlir::MemRefType::get({rows, cols}, innerElemType);
+      mlir::Value arraySlot = createAlloca(loc, memrefType);
+      for (int64_t r = 0; r < rows; ++r) {
+        for (int64_t c = 0; c < cols; ++c) {
+          size_t idx = r * cols + c;
+          if (idx < flatVals.size()) {
+            mlir::Value rIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, r);
+            mlir::Value cIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, c);
+            builder.create<mlir::memref::StoreOp>(loc, flatVals[idx], arraySlot, mlir::ValueRange{rIdx, cIdx});
+          }
+        }
+      }
+      return arraySlot;
+    }
+
+    // 1D Array
+    llvm::SmallVector<mlir::Value, 8> elemVals;
+    mlir::Type elemType;
+    while (elems) {
+      if (elems->node) {
+        mlir::Value v = generateExpression(elems->node);
+        if (!v)
+          return nullptr;
+        elemVals.push_back(v);
+        if (!elemType)
+          elemType = v.getType();
+      }
+      elems = elems->next;
+    }
+    if (!elemType || llvm::isa<mlir::NoneType>(elemType)) {
+      emitError(expr->loc, "Unable to determine element type of array");
+      return nullptr;
+    }
+
+    int64_t sz = elemVals.size();
+    auto memrefType = mlir::MemRefType::get({sz}, elemType);
+    mlir::Value arraySlot = createAlloca(loc, memrefType);
+    for (size_t i = 0; i < elemVals.size(); ++i) {
+      mlir::Value idx = builder.create<mlir::arith::ConstantIndexOp>(loc, i);
+      builder.create<mlir::memref::StoreOp>(loc, elemVals[i], arraySlot, mlir::ValueRange{idx});
+    }
+    return arraySlot;
+  }
+
+  case AST_KERNEL_CONSTRUCTOR: {
+    AstNode *matrix = expr->as.kernel_constructor.matrix;
+    if (!matrix || matrix->kind != AST_ARRAY) {
+      emitError(expr->loc, "Kernel constructor requires a 2D array matrix");
+      return nullptr;
+    }
+    int rows = matrix->as.array.size;
+    int cols = 0;
+    llvm::SmallVector<double, 9> values;
+    AstNodeList *rowList = matrix->as.array.elements;
+    while (rowList) {
+      if (rowList->node && rowList->node->kind == AST_ARRAY) {
+        if (cols == 0)
+          cols = rowList->node->as.array.size;
+        AstNodeList *elemList = rowList->node->as.array.elements;
+        while (elemList) {
+          if (elemList->node) {
+            double v = 0.0;
+            if (elemList->node->kind == AST_LITERAL_FLOAT) {
+              v = elemList->node->as.literal_float.value;
+            } else if (elemList->node->kind == AST_LITERAL_INT) {
+              v = (double)elemList->node->as.literal_int.value;
+            } else if (elemList->node->kind == AST_UNARY_EXPR &&
+                       elemList->node->as.unary_expr.op == UNOP_NEG) {
+              AstNode *opNode = elemList->node->as.unary_expr.operand;
+              if (opNode && opNode->kind == AST_LITERAL_FLOAT)
+                v = -opNode->as.literal_float.value;
+              else if (opNode && opNode->kind == AST_LITERAL_INT)
+                v = -(double)opNode->as.literal_int.value;
+            }
+            values.push_back(v);
+          }
+          elemList = elemList->next;
+        }
+      }
+      rowList = rowList->next;
+    }
+    auto kernelTy = builder.getType<mlir::imageflow::KernelType>();
+    return builder.create<mlir::imageflow::KernelConstantOp>(
+        loc, kernelTy, builder.getI32IntegerAttr(rows),
+        builder.getI32IntegerAttr(cols), builder.getF64ArrayAttr(values));
+  }
+
   case AST_LVALUE_ID: {
     const char *name = expr->as.lvalue_id.name;
     VariableInfo *var = lookupVariable(name);
@@ -678,6 +848,29 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
       return var->value;
 
     return loadScalar(loc, var->value);
+  }
+
+  case AST_INDEX: {
+    llvm::SmallVector<AstNode *, 4> idxNodes;
+    AstNode *base = collectIndices(expr, idxNodes);
+    if (!base || base->kind != AST_LVALUE_ID) {
+      emitError(expr->loc, "Invalid indexing base.");
+      return nullptr;
+    }
+    VariableInfo *var = lookupVariable(base->as.lvalue_id.name);
+    if (!var) {
+      emitError(expr->loc, "Reference to undefined array: " + llvm::Twine(base->as.lvalue_id.name));
+      return nullptr;
+    }
+    mlir::Value slot = var->value;
+    llvm::SmallVector<mlir::Value, 4> idxVals;
+    for (auto *ie : idxNodes) {
+      mlir::Value iv = generateExpression(ie);
+      if (!iv)
+        return nullptr;
+      idxVals.push_back(builder.create<mlir::arith::IndexCastOp>(loc, builder.getIndexType(), iv));
+    }
+    return builder.create<mlir::memref::LoadOp>(loc, slot, idxVals);
   }
 
   case AST_CALL: {
@@ -697,6 +890,19 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
           argVals.push_back(argV);
         }
       }
+
+      for (size_t i = 0; i < argVals.size(); ++i) {
+        if (i < callee.getFunctionType().getNumInputs()) {
+          mlir::Type expectedTy = callee.getFunctionType().getInput(i);
+          if (argVals[i].getType() != expectedTy) {
+            if (llvm::isa<mlir::MemRefType>(argVals[i].getType()) &&
+                llvm::isa<mlir::MemRefType>(expectedTy)) {
+              argVals[i] = builder.create<mlir::memref::CastOp>(loc, expectedTy, argVals[i]);
+            }
+          }
+        }
+      }
+
       auto callOp = builder.create<mlir::func::CallOp>(loc, callee, argVals);
       return callOp.getNumResults() > 0 ? callOp.getResult(0) : nullptr;
     }

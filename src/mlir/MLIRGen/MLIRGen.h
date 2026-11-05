@@ -83,6 +83,7 @@ public:
   void appendYield(mlir::Location loc);
   mlir::LogicalResult generateConditionalStatement(AstNode *stmt, mlir::Value active);
   mlir::LogicalResult generateLoop(mlir::Location loc, AstNode *condNode, AstNode *bodyNode, AstNode *updateNode);
+  AstNode *collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNode *> &indices);
 
   mlir::OpBuilder &getBuilder() { return builder; }
   mlir::MLIRContext &getContext() { return context; }
