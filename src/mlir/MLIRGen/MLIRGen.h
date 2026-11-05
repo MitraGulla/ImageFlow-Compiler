@@ -11,12 +11,13 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 
-#include <deque>
+#include <bits/stdc++.h>
 
 extern "C" {
   #include "parser/ast.h"
@@ -38,6 +39,15 @@ enum class VarKind {
 struct VariableInfo {
   VarKind kind;
   mlir::Value value;
+  mlir::Type type = nullptr;
+};
+
+struct SsaVariableList {
+  llvm::SmallVector<std::string, 4> names;
+  llvm::SmallVector<mlir::Type, 4> types;
+  llvm::SmallVector<mlir::Value, 4> values;
+  bool empty() const { return names.empty(); }
+  size_t size() const { return names.size(); }
 };
 
 class MLIRGenImpl {
@@ -69,7 +79,8 @@ public:
   };
 
   VariableInfo *lookupVariable(llvm::StringRef name);
-  void declareVariable(llvm::StringRef name, VarKind kind, mlir::Value val);
+  void declareVariable(llvm::StringRef name, VarKind kind, mlir::Value val, mlir::Type type = nullptr);
+  bool isSsaVar(llvm::StringRef name);
   mlir::func::FuncOp lookupFunction(llvm::StringRef name);
 
   struct LoopState {
@@ -80,9 +91,17 @@ public:
     bool hasBreakContinue;
   };
 
-  void appendYield(mlir::Location loc);
+  void appendYield(mlir::Location loc, mlir::ValueRange yields = {});
+  llvm::SmallVector<mlir::Value, 4> getSsaValues(const llvm::SmallVectorImpl<std::string> &names);
+  void setSsaValues(const llvm::SmallVectorImpl<std::string> &names, mlir::ValueRange values);
+  
+  void collectAssignedVariables(AstNode *node, std::vector<llvm::DenseSet<llvm::StringRef>> &localScopeStack,
+                                llvm::DenseSet<llvm::StringRef> &assignedOuterVars);
+  SsaVariableList collectModifiedSsaVars(const llvm::SmallVectorImpl<AstNode *> &nodes);
+  
   mlir::LogicalResult generateConditionalStatement(AstNode *stmt, mlir::Value active);
-  mlir::LogicalResult generateLoop(mlir::Location loc, AstNode *condNode, AstNode *bodyNode, AstNode *updateNode);
+  mlir::LogicalResult generateLoop(mlir::Location loc, AstNode *condNode, AstNode *bodyNode,
+                                   AstNode *updateNode, const llvm::SmallVectorImpl<AstNode *> &nodesToScan);
   AstNode *collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNode *> &indices);
 
   mlir::OpBuilder &getBuilder() { return builder; }
