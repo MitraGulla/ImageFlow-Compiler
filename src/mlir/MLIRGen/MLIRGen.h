@@ -94,15 +94,20 @@ public:
   void appendYield(mlir::Location loc, mlir::ValueRange yields = {});
   llvm::SmallVector<mlir::Value, 4> getSsaValues(const llvm::SmallVectorImpl<std::string> &names);
   void setSsaValues(const llvm::SmallVectorImpl<std::string> &names, mlir::ValueRange values);
-  
+
   void collectAssignedVariables(AstNode *node, std::vector<llvm::DenseSet<llvm::StringRef>> &localScopeStack,
                                 llvm::DenseSet<llvm::StringRef> &assignedOuterVars);
   SsaVariableList collectModifiedSsaVars(const llvm::SmallVectorImpl<AstNode *> &nodes);
   
   mlir::LogicalResult generateConditionalStatement(AstNode *stmt, mlir::Value active);
+  mlir::LogicalResult generateReturningIf(AstNode *ifNode, AstNodeList *remainingStmts,
+                                          bool thenRet, bool elseRet);
   mlir::LogicalResult generateLoop(mlir::Location loc, AstNode *condNode, AstNode *bodyNode,
                                    AstNode *updateNode, const llvm::SmallVectorImpl<AstNode *> &nodesToScan);
   AstNode *collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNode *> &indices);
+
+  void recordStringVariable(llvm::StringRef name, const std::string &value);
+  std::string getStringValue(AstNode *expr);
 
   mlir::OpBuilder &getBuilder() { return builder; }
   mlir::MLIRContext &getContext() { return context; }
@@ -125,6 +130,16 @@ protected:
   std::deque<llvm::StringMap<VariableInfo>> scopes;
   mlir::func::FuncOp currentFuncOp;
   llvm::SmallVector<LoopState, 4> loopStack;
+  
+  struct GlobalVarInfo {
+    std::string name;
+    mlir::MemRefType type;
+    VarKind kind;
+  };
+  llvm::SmallVector<GlobalVarInfo, 4> globalVariables;
+
+  mlir::Type currentReturnContext = nullptr;
+  llvm::StringMap<std::string> stringTable;
   int errorCount = 0;
 };
 

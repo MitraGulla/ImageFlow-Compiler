@@ -16,13 +16,13 @@ def ImageFlow_LoadOp : ImageFlow_Op<"load", []> {
     Loads an image from the given file path into memory.
 
     Example:
-      %img = imageflow.load "photo.png" : !imageflow.image
+      %img = imageflow.load %filename : memref<10xi8> -> !imageflow.image
   }];
 
-  let arguments = (ins StrAttr:$filename);
+  let arguments = (ins AnyType:$filename);
   let results = (outs ImageFlow_ImageType:$result);
 
-  let assemblyFormat = "$filename attr-dict `:` type($result)";
+  let assemblyFormat = "$filename attr-dict `:` type($filename) `->` type($result)";
 }
 
 def ImageFlow_SaveOp : ImageFlow_Op<"save", []> {
@@ -31,12 +31,12 @@ def ImageFlow_SaveOp : ImageFlow_Op<"save", []> {
     Saves an image buffer to disk at the given file path.
 
     Example:
-      imageflow.save %img, "output.png" : !imageflow.image
+      imageflow.save %img, %filename : !imageflow.image, memref<10xi8>
   }];
 
-  let arguments = (ins ImageFlow_ImageType:$image, StrAttr:$filename);
+  let arguments = (ins ImageFlow_ImageType:$image, AnyType:$filename);
 
-  let assemblyFormat = "$image `,` $filename attr-dict `:` type($image)";
+  let assemblyFormat = "$image `,` $filename attr-dict `:` type($image) `,` type($filename)";
 }
 
 //point wise operations 

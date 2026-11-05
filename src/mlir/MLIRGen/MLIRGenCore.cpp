@@ -32,6 +32,27 @@ static bool hasBreakOrContinue(AstNode *node) {
   return false;
 }
 
+static bool blockAlwaysReturns(AstNode *node) {
+  if (!node)
+    return false;
+  if (node->kind == AST_RETURN)
+    return true;
+  if (node->kind == AST_BLOCK) {
+    for (AstNodeList *curr = node->as.block.stmts; curr; curr = curr->next) {
+      if (blockAlwaysReturns(curr->node))
+        return true;
+    }
+    return false;
+  }
+  if (node->kind == AST_IF) {
+    if (!node->as.if_stmt.else_block)
+      return false;
+    return blockAlwaysReturns(node->as.if_stmt.then_block) &&
+              blockAlwaysReturns(node->as.if_stmt.else_block);
+  }
+  return false;
+}
+
 static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Location loc, AssignOp op,
     mlir::Value oldVal, mlir::Value newVal, mlir::Type targetElemTy, MLIRGenImpl &gen) {
 
@@ -155,12 +176,17 @@ mlir::Type MLIRGenImpl::convertType(AstNode *typeNode) {
     return mlir::MemRefType::get({mlir::ShapedType::kDynamic}, builder.getI8Type());
 
   if (is_array(typeNode)) {
-    mlir::Type elemType = convertType(typeNode->as.type.element_type);
-    if (!elemType || llvm::isa<mlir::NoneType>(elemType))
+    llvm::SmallVector<int64_t, 4> shape;
+    AstNode *curr = typeNode;
+    while (curr && is_array(curr)) {
+      int64_t sz = curr->as.type.array_size;
+      shape.push_back(sz > 0 ? sz : mlir::ShapedType::kDynamic);
+      curr = curr->as.type.element_type;
+    }
+    mlir::Type baseElemType = convertType(curr);
+    if (!baseElemType || llvm::isa<mlir::NoneType>(baseElemType))
       return builder.getNoneType();
-    if (typeNode->as.type.array_size > 0)
-      return mlir::MemRefType::get({typeNode->as.type.array_size}, elemType);
-    return mlir::MemRefType::get({mlir::ShapedType::kDynamic}, elemType);
+    return mlir::MemRefType::get(shape, baseElemType);
   }
 
   return builder.getNoneType();
@@ -186,6 +212,23 @@ bool MLIRGenImpl::isSsaVar(llvm::StringRef name) {
   if (auto *info = lookupVariable(name))
     return info->kind == VarKind::SSAVariable;
   return false;
+}
+
+void MLIRGenImpl::recordStringVariable(llvm::StringRef name, const std::string &value) {
+  stringTable[name] = value;
+}
+
+std::string MLIRGenImpl::getStringValue(AstNode *expr) {
+  if (!expr)
+    return "";
+  if (expr->kind == AST_LITERAL_STRING)
+    return expr->as.literal_string.value ? expr->as.literal_string.value : "";
+  if (expr->kind == AST_LVALUE_ID && expr->as.lvalue_id.name) {
+    auto it = stringTable.find(expr->as.lvalue_id.name);
+    if (it != stringTable.end())
+      return it->second;
+  }
+  return "";
 }
 
 mlir::Value MLIRGenImpl::loadScalar(mlir::Location loc, mlir::Value slot) {
@@ -218,8 +261,54 @@ mlir::OwningOpRef<mlir::ModuleOp> MLIRGenImpl::generateModule(AstNode *program) 
     return nullptr;
   }
 
-  // pre declare functions to allow forward calls and recursion
+  // Traverse global variable declarations
+  globalVariables.clear();
   AstNodeList *decls = program->as.program.declarations;
+  while (decls) {
+    if (decls->node && decls->node->kind == AST_VAR_DECL) {
+      AstNode *varNode = decls->node;
+      const char *varName = varNode->as.var_decl.name;
+      auto loc = getLoc(varNode->loc);
+      mlir::Type varType = convertType(varNode->as.var_decl.type);
+      mlir::MemRefType memTy;
+      VarKind kind = VarKind::ScalarSlot;
+
+      if (is_array(varNode->as.var_decl.type) || llvm::isa<mlir::MemRefType>(varType)) {
+        memTy = llvm::cast<mlir::MemRefType>(varType);
+        kind = VarKind::ArraySlot;
+      } else {
+        memTy = mlir::MemRefType::get({1}, varType);
+        kind = VarKind::ScalarSlot;
+      }
+
+      mlir::Attribute initAttr;
+      if (varNode->as.var_decl.init_expr) {
+        AstNode *ie = varNode->as.var_decl.init_expr;
+        if (ie->kind == AST_LITERAL_INT) {
+          int32_t iv = ie->as.literal_int.value;
+          initAttr = mlir::DenseElementsAttr::get(
+              mlir::RankedTensorType::get({1}, builder.getI32Type()), llvm::ArrayRef<int32_t>{iv});
+        } else if (ie->kind == AST_LITERAL_FLOAT) {
+          float fv = (float)ie->as.literal_float.value;
+          initAttr = mlir::DenseElementsAttr::get(
+              mlir::RankedTensorType::get({1}, builder.getF32Type()), llvm::ArrayRef<float>{fv});
+        } else if (ie->kind == AST_LITERAL_BOOL) {
+          bool bv = ie->as.literal_bool.value;
+          initAttr = mlir::DenseElementsAttr::get(
+              mlir::RankedTensorType::get({1}, builder.getI1Type()), llvm::ArrayRef<bool>{bv});
+        }
+      }
+
+      builder.create<mlir::memref::GlobalOp>(
+          loc, varName, builder.getStringAttr("private"),
+          memTy, initAttr, false, nullptr);
+      globalVariables.push_back({varName, memTy, kind});
+    }
+    decls = decls->next;
+  }
+
+  // pre declare functions to allow forward calls and recursion
+  decls = program->as.program.declarations;
   while (decls) {
     if (decls->node && decls->node->kind == AST_FUNCTION_DECL) {
       if (mlir::failed(generateFunctionDecl(decls->node)))
@@ -295,6 +384,12 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode) {
     currentFuncOp = funcOp;
     enterScope();
 
+    // Instantiate global variables in current function scope
+    for (const auto &g : globalVariables) {
+      auto slot = builder.create<mlir::memref::GetGlobalOp>(loc, g.type, g.name);
+      declareVariable(g.name, g.kind, slot);
+    }
+
     AstNodeList *p = fnNode->as.function_decl.params;
     for (auto arg : entryBlock->getArguments()) {
       if (!p || !p->node)
@@ -303,7 +398,11 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode) {
       if (llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::PixelType, mlir::imageflow::KernelType>(arg.getType())) {
         declareVariable(paramName, VarKind::SSAVariable, arg);
       } else if (llvm::isa<mlir::MemRefType>(arg.getType())) {
-        declareVariable(paramName, VarKind::ArraySlot, arg);
+        if (is_string(p->node->as.param.type)) {
+          declareVariable(paramName, VarKind::SSAVariable, arg, arg.getType());
+        } else {
+          declareVariable(paramName, VarKind::ArraySlot, arg);
+        }
       } else {
         mlir::Value slot = createAlloca(loc, arg.getType());
         storeScalar(loc, arg, slot);
@@ -597,6 +696,7 @@ mlir::LogicalResult MLIRGenImpl::generateBlock(AstNode *blockNode) {
 mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
   while (stmts) {
     AstNode *stmt = stmts->node;
+    AstNodeList *remainingStmts = stmts->next;
     stmts = stmts->next;
     if (!stmt)
       continue;
@@ -604,6 +704,18 @@ mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
     mlir::Block *currB = builder.getBlock();
     if (currB && !currB->empty() && currB->back().hasTrait<mlir::OpTrait::IsTerminator>())
       break;
+
+    // handle AST_IF nodes having return statements
+    if (stmt->kind == AST_IF) {
+      bool thenRet = blockAlwaysReturns(stmt->as.if_stmt.then_block);
+      bool elseRet = stmt->as.if_stmt.else_block && blockAlwaysReturns(stmt->as.if_stmt.else_block);
+
+      if (thenRet || elseRet) {
+        if (mlir::failed(generateReturningIf(stmt, remainingStmts, thenRet, elseRet)))
+          return mlir::failure();
+        break;
+      }
+    }
 
     if (!loopStack.empty() && loopStack.back().hasBreakContinue) {
       auto loc = getLoc(stmt->loc);
@@ -621,6 +733,78 @@ mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
   return mlir::success();
 }
 
+mlir::LogicalResult MLIRGenImpl::generateReturningIf(AstNode *ifNode, 
+                      AstNodeList *remainingStmts, bool thenRet, bool elseRet) {
+  auto loc = getLoc(ifNode->loc);
+  mlir::Value condVal = generateExpression(ifNode->as.if_stmt.cond);
+  if (!condVal)
+    return mlir::failure();
+
+  if (condVal.getType() != builder.getI1Type()) {
+    emitError(ifNode->loc, "Condition in 'if' statement must be of boolean type.");
+    return mlir::failure();
+  }
+
+  mlir::Type retType = (currentFuncOp && currentFuncOp.getFunctionType().getNumResults() > 0)
+                           ? currentFuncOp.getFunctionType().getResult(0) : nullptr;
+
+  mlir::Type prevRetCtx = currentReturnContext;
+  currentReturnContext = retType;
+
+  auto ifOp = retType ? builder.create<mlir::scf::IfOp>(loc, retType, condVal, /*hasElse=*/true)
+                      : builder.create<mlir::scf::IfOp>(loc, condVal, /*hasElse=*/true);
+
+  auto generateBranch = [&](mlir::Block *block, AstNode *branchBlock, bool branchReturns) -> mlir::LogicalResult {
+    builder.setInsertionPointToStart(block);
+    if (branchBlock) {
+      if (mlir::failed(generateBlock(branchBlock)))
+        return mlir::failure();
+    }
+    if (!branchReturns && remainingStmts) {
+      if (mlir::failed(generateStatements(remainingStmts)))
+        return mlir::failure();
+    }
+    if (!retType) {
+      appendYield(loc);
+    }
+    return mlir::success();
+  };
+
+  if (mlir::failed(generateBranch(ifOp.thenBlock(), ifNode->as.if_stmt.then_block, thenRet))) {
+    currentReturnContext = prevRetCtx;
+    return mlir::failure();
+  }
+
+  if (mlir::failed(generateBranch(ifOp.elseBlock(), ifNode->as.if_stmt.else_block, elseRet))) {
+    currentReturnContext = prevRetCtx;
+    return mlir::failure();
+  }
+
+  currentReturnContext = prevRetCtx;
+  builder.setInsertionPointAfter(ifOp);
+
+  mlir::Block *currB = builder.getBlock();
+  bool atFuncRoot = currB && currB->getParentOp() == currentFuncOp;
+
+  if (retType) {
+    if (atFuncRoot) {
+      builder.create<mlir::func::ReturnOp>(loc, ifOp.getResult(0));
+    } else if (currentReturnContext == retType) {
+      builder.create<mlir::scf::YieldOp>(loc, ifOp.getResult(0));
+    } else {
+      appendYield(loc);
+    }
+  } else {
+    if (atFuncRoot) {
+      builder.create<mlir::func::ReturnOp>(loc);
+    } else {
+      appendYield(loc);
+    }
+  }
+
+  return mlir::success();
+}
+
 mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
   if (!stmt)
     return mlir::success();
@@ -633,6 +817,22 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
 
   case AST_VAR_DECL: {
     const char *varName = stmt->as.var_decl.name;
+    if (is_string(stmt->as.var_decl.type)) {
+      auto dynTy = mlir::MemRefType::get({mlir::ShapedType::kDynamic}, builder.getI8Type());
+      if (stmt->as.var_decl.init_expr) {
+        mlir::Value strVal = generateExpression(stmt->as.var_decl.init_expr);
+        if (!strVal)
+          return mlir::failure();
+        declareVariable(varName, VarKind::SSAVariable, strVal, strVal.getType());
+        std::string sVal = getStringValue(stmt->as.var_decl.init_expr);
+        if (!sVal.empty())
+          recordStringVariable(varName, sVal);
+      } else {
+        declareVariable(varName, VarKind::SSAVariable, nullptr, dynTy);
+      }
+      return mlir::success();
+    }
+
     if (is_image(stmt->as.var_decl.type) || is_pixel(stmt->as.var_decl.type) || is_kernel(stmt->as.var_decl.type)) {
       mlir::Type domType = convertType(stmt->as.var_decl.type);
       if (stmt->as.var_decl.init_expr) {
@@ -884,13 +1084,34 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       if (!retVal)
         return mlir::failure();
 
-      if (currentFuncOp && currentFuncOp.getFunctionType().getNumResults() > 0) {
-        mlir::Type expectedTy = currentFuncOp.getFunctionType().getResult(0);
+      mlir::Type expectedTy = currentReturnContext ? currentReturnContext
+                                  : (currentFuncOp && currentFuncOp.getFunctionType().getNumResults() > 0
+                                         ? currentFuncOp.getFunctionType().getResult(0) : nullptr);
+      if (expectedTy) {
         retVal = castType(loc, retVal, expectedTy);
       }
-      builder.create<mlir::func::ReturnOp>(loc, retVal);
+    }
+
+    if (currentReturnContext) {
+      if (retVal) {
+        builder.create<mlir::scf::YieldOp>(loc, retVal);
+      } else {
+        appendYield(loc);
+      }
     } else {
-      builder.create<mlir::func::ReturnOp>(loc);
+      mlir::Block *currB = builder.getBlock();
+      bool insideRegion = currB && currB->getParentOp() != currentFuncOp;
+      if (insideRegion) {
+        if (retVal)
+          builder.create<mlir::scf::YieldOp>(loc, retVal);
+        else
+          appendYield(loc);
+      } else {
+        if (retVal)
+          builder.create<mlir::func::ReturnOp>(loc, retVal);
+        else
+          builder.create<mlir::func::ReturnOp>(loc);
+      }
     }
     return mlir::success();
   }
@@ -942,74 +1163,66 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
       return nullptr;
     }
 
-    if (elems->node && elems->node->kind == AST_ARRAY) {
-      int64_t rows = expr->as.array.size;
-      int64_t cols = elems->node->as.array.size;
-      mlir::Type innerElemType;
-      llvm::SmallVector<mlir::Value, 16> flatVals;
-      AstNodeList *rowList = elems;
-      while (rowList) {
-        if (rowList->node && rowList->node->kind == AST_ARRAY) {
-          AstNodeList *colList = rowList->node->as.array.elements;
-          while (colList) {
-            if (colList->node) {
-              mlir::Value v = generateExpression(colList->node);
-              if (!v)
-                return nullptr;
-              flatVals.push_back(v);
-              if (!innerElemType)
-                innerElemType = v.getType();
-            }
-            colList = colList->next;
-          }
-        }
-        rowList = rowList->next;
+    // find shape of N-D array by traversing the first element at each nesting level
+    llvm::SmallVector<int64_t, 4> shape;
+    AstNode *curr = expr;
+    while (curr && curr->kind == AST_ARRAY) {
+      shape.push_back(curr->as.array.size);
+      if (curr->as.array.elements && curr->as.array.elements->node) {
+        curr = curr->as.array.elements->node;
+      } else {
+        break;
       }
-      if (!innerElemType || llvm::isa<mlir::NoneType>(innerElemType)) {
-        emitError(expr->loc, "Unable to determine element type of 2D array");
-        return nullptr;
-      }
-
-      auto memrefType = mlir::MemRefType::get({rows, cols}, innerElemType);
-      mlir::Value arraySlot = createAlloca(loc, memrefType);
-      for (int64_t r = 0; r < rows; ++r) {
-        for (int64_t c = 0; c < cols; ++c) {
-          size_t idx = r * cols + c;
-          if (idx < flatVals.size()) {
-            mlir::Value rIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, r);
-            mlir::Value cIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, c);
-            builder.create<mlir::memref::StoreOp>(loc, flatVals[idx], arraySlot, mlir::ValueRange{rIdx, cIdx});
-          }
-        }
-      }
-      return arraySlot;
     }
 
-    // 1D Array
-    llvm::SmallVector<mlir::Value, 8> elemVals;
+    // Recursively collect all leaf expressions
+    llvm::SmallVector<mlir::Value, 16> flatVals;
     mlir::Type elemType;
-    while (elems) {
-      if (elems->node) {
-        mlir::Value v = generateExpression(elems->node);
-        if (!v)
-          return nullptr;
-        elemVals.push_back(v);
-        if (!elemType)
-          elemType = v.getType();
+
+    auto collectLeaves = [&](auto &self, AstNode *node) -> bool {
+      if (!node)
+        return false;
+      if (node->kind == AST_ARRAY) {
+        AstNodeList *sub = node->as.array.elements;
+        while (sub) {
+          if (sub->node) {
+            if (!self(self, sub->node))
+              return false;
+          }
+          sub = sub->next;
+        }
+        return true;
       }
-      elems = elems->next;
-    }
+      mlir::Value v = generateExpression(node);
+      if (!v)
+        return false;
+      flatVals.push_back(v);
+      if (!elemType)
+        elemType = v.getType();
+      return true;
+    };
+
+    if (!collectLeaves(collectLeaves, expr))
+      return nullptr;
+
     if (!elemType || llvm::isa<mlir::NoneType>(elemType)) {
       emitError(expr->loc, "Unable to determine element type of array");
       return nullptr;
     }
 
-    int64_t sz = elemVals.size();
-    auto memrefType = mlir::MemRefType::get({sz}, elemType);
+    auto memrefType = mlir::MemRefType::get(shape, elemType);
     mlir::Value arraySlot = createAlloca(loc, memrefType);
-    for (size_t i = 0; i < elemVals.size(); ++i) {
-      mlir::Value idx = builder.create<mlir::arith::ConstantIndexOp>(loc, i);
-      builder.create<mlir::memref::StoreOp>(loc, elemVals[i], arraySlot, mlir::ValueRange{idx});
+
+    for (size_t idx = 0; idx < flatVals.size(); ++idx) {
+      mlir::Value val = castType(loc, flatVals[idx], elemType);
+      llvm::SmallVector<mlir::Value, 4> coords(shape.size());
+      int64_t rem = idx;
+      for (int d = (int)shape.size() - 1; d >= 0; --d) {
+        int64_t coord = (shape[d] > 0) ? (rem % shape[d]) : 0;
+        rem = (shape[d] > 0) ? (rem / shape[d]) : 0;
+        coords[d] = builder.create<mlir::arith::ConstantIndexOp>(loc, coord);
+      }
+      builder.create<mlir::memref::StoreOp>(loc, val, arraySlot, coords);
     }
     return arraySlot;
   }
