@@ -273,6 +273,74 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
     return builder.create<mlir::imageflow::ConvolveOp>(mlirLoc, imageType, img, kernel, builder.getStringAttr(boundary));
   }
 
+   // mapping Operations
+  case CALL_CLAMP: {
+    if(args.size() < 3)
+      return nullptr;
+    mlir::Value val = gen.generateExpression(args[0]);
+    mlir::Value lo = gen.generateExpression(args[1]);
+    mlir::Value hi = gen.generateExpression(args[2]);
+    if (!val || !lo || !hi)
+      return nullptr;
+    return builder.create<mlir::imageflow::ClampOp>(mlirLoc, val.getType(), val, lo, hi);
+  }
+
+  case CALL_MAP: {
+    if (args.size() < 2)
+      return nullptr;
+    mlir::Value img = gen.generateExpression(args[0]);
+    if (!img)
+      return nullptr;
+    llvm::StringRef fnName = "";
+    if (args[1] && args[1]->kind == AST_LVALUE_ID && args[1]->as.lvalue_id.name)
+      fnName = args[1]->as.lvalue_id.name;
+    return builder.create<mlir::imageflow::MapOp>(mlirLoc, imageType, img, fnName);
+  }
+
+  // Pixel Constructors
+  case CALL_GRAY: {
+    if (args.empty())
+      return nullptr;
+    mlir::Value val = ensureI32(builder, mlirLoc, gen.generateExpression(args[0]));
+    if (!val)
+      return nullptr;
+    return builder.create<mlir::imageflow::PixelGrayOp>(mlirLoc, pixelType, val);
+  }
+
+  case CALL_RGB: {
+    if (args.size() < 3)
+      return nullptr;
+    mlir::Value r = ensureI32(builder, mlirLoc, gen.generateExpression(args[0]));
+    mlir::Value g = ensureI32(builder, mlirLoc, gen.generateExpression(args[1]));
+    mlir::Value b = ensureI32(builder, mlirLoc, gen.generateExpression(args[2]));
+    if (!r || !g || !b)
+      return nullptr;
+    return builder.create<mlir::imageflow::PixelRGBOp>(mlirLoc, pixelType, r, g, b);
+  }
+
+  case CALL_GRAY_F: {
+    if (args.empty())
+      return nullptr;
+    mlir::Value val = ensureF32(builder, mlirLoc, gen.generateExpression(args[0]));
+    if (!val)
+      return nullptr;
+    return builder.create<mlir::imageflow::PixelGrayFOp>(mlirLoc, pixelType, val);
+  }
+
+  case CALL_RGB_F: {
+    if (args.size() < 3)
+      return nullptr;
+    mlir::Value r = ensureF32(builder, mlirLoc, gen.generateExpression(args[0]));
+    mlir::Value g = ensureF32(builder, mlirLoc, gen.generateExpression(args[1]));
+    mlir::Value b = ensureF32(builder, mlirLoc, gen.generateExpression(args[2]));
+    if (!r || !g || !b)
+      return nullptr;
+    return builder.create<mlir::imageflow::PixelRGBFOp>(mlirLoc, pixelType, r, g, b);
+  }
+
+  default:
+    gen.emitError(loc, "Unsupported ImageFlow built-in operation: " + llvm::Twine(call.name ? call.name : "unknown"));
+    return nullptr;
   }
 }
 }
