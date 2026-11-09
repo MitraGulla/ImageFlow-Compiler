@@ -20,6 +20,7 @@ typedef struct Symbol
     AstNode *type;       // Variable type, or function return type
     AstNodeList *params;
     SourceLoc loc;       
+    bool is_initialized;
     struct Symbol *next; // Next symbol in this scope list
 } Symbol;
 

@@ -188,6 +188,7 @@ typedef struct {
 typedef struct {
     TypeKind kind;
     AstNode *element_type;
+    int array_size;
 } AstType;
 
 typedef struct {

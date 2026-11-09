@@ -27,6 +27,7 @@ int sema_check_program(AstNode *root) {
     ctx.st = symbol_table_create();
     ctx.current_func = NULL;
     ctx.loop_depth = 0;
+    ctx.current_var_decl = NULL;
 
     // Register all function signatures and global variables in the global scope
     pass1_collect_declarations(root, &ctx);
@@ -108,7 +109,10 @@ static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx) {
 
     // check initializer can be converted to declared type
     if (init != NULL) {
+        AstNode *prev_decl = ctx->current_var_decl;
+        ctx->current_var_decl = var_decl;
         AstNode *init_type = check_expression(init, ctx);
+        ctx->current_var_decl = prev_decl;
         if (!is_error_type(init_type)) {
             if (!can_implicitly_convert(init_type, declared_type)) {
                 sema_error_type(var_decl->loc, "variable initialization mismatch",
@@ -126,6 +130,18 @@ static void check_global_initializers(AstNode *program, SemaContext *ctx) {
     while (item != NULL) {
         AstNode *decl = item->node;
         if (decl && decl->kind == AST_VAR_DECL) {
+            if (is_image(decl->as.var_decl.type) && !decl->as.var_decl.init_expr) {
+                sema_error(decl->loc, "global Image variable must be initialized (Image has no default representation)");
+            }
+            if (is_kernel(decl->as.var_decl.type) && !decl->as.var_decl.init_expr) {
+                sema_error(decl->loc, "global Kernel variable must be initialized (Kernel has no default representation)");
+            }
+            if (is_array(decl->as.var_decl.type) && !decl->as.var_decl.init_expr) {
+                sema_error(decl->loc, "global array variable must be initialized with a fixed-size array literal");
+            }
+            if (is_array(decl->as.var_decl.type) && decl->as.var_decl.init_expr && decl->as.var_decl.init_expr->kind == AST_ARRAY) {
+                decl->as.var_decl.type->as.type.array_size = decl->as.var_decl.init_expr->as.array.size;
+            }
             check_var_decl_init(decl, ctx);
         }
         item = item->next;
@@ -227,13 +243,27 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
 
             if (contains_void_type(declared_type)) {
                 sema_error(stmt->loc, "variable cannot be declared with 'Void' type");
+            } else if (is_array(declared_type) && stmt->as.var_decl.init_expr == NULL) {
+                sema_error(stmt->loc, "array declaration must be initialized with a fixed-size array literal");
             } else {
+                if (is_array(declared_type) && stmt->as.var_decl.init_expr && stmt->as.var_decl.init_expr->kind == AST_ARRAY) {
+                    declared_type->as.type.array_size = stmt->as.var_decl.init_expr->as.array.size;
+                }
                 // If initialized, check that initializer matches declared type
                 check_var_decl_init(stmt, ctx);
 
                 // Insert into the current scope
                 if (!symbol_insert_var(ctx->st, name, declared_type, stmt->loc)) {
                     sema_error_name(stmt->loc, "redefinition of variable in this scope", name);
+                } else {
+                    Symbol *s = symbol_lookup_current_scope(ctx->st, name);
+                    if (s) {
+                        if (stmt->as.var_decl.init_expr != NULL || is_numeric(declared_type) || is_bool(declared_type)) {
+                            s->is_initialized = true;
+                        } else {
+                            s->is_initialized = false;
+                        }
+                    }
                 }
             }
             break;
@@ -250,7 +280,42 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                 return;
             }
 
-            AstNode *target_type = check_expression(target, ctx);
+            AstNode *target_type = NULL;
+            Symbol *target_sym = NULL;
+            if (target->kind == AST_LVALUE_ID) {
+                const char *tname = target->as.lvalue_id.name;
+                target_sym = symbol_lookup(ctx->st, tname);
+                if (target_sym == NULL || target_sym->kind == SYMBOL_FUNC) {
+                    sema_error_name(target->loc, "use of undeclared variable", tname);
+                    target_type = get_type_error();
+                } else {
+                    // Check self-reference in variable's own initializer (e.g. Int a = a + 1;)
+                    if (ctx->current_var_decl && ctx->current_var_decl->as.var_decl.name &&
+                        strcmp(tname, ctx->current_var_decl->as.var_decl.name) == 0) {
+                        sema_error_name(target->loc, "variable cannot be referenced in its own initializer", tname);
+                        target_type = get_type_error();
+                    }
+                    // Check declare-before-use for global variables
+                    if (target_sym->kind == SYMBOL_VAR && target_sym->loc.first_line > 0 && target->loc.first_line > 0) {
+                        if (target_sym->loc.first_line > target->loc.first_line ||
+                            (target_sym->loc.first_line == target->loc.first_line && target_sym->loc.first_column >= target->loc.first_column)) {
+                            sema_error_name(target->loc, "use of undeclared variable", tname);
+                            target_type = get_type_error();
+                        }
+                    }
+                    if (!target_type) {
+                        if (op != ASSIGN_PLAIN && !target_sym->is_initialized) {
+                            sema_error_name(target->loc, "use of uninitialized variable", tname);
+                            target_type = get_type_error();
+                        } else {
+                            target_type = target_sym->type;
+                        }
+                    }
+                }
+            } else {
+                target_type = check_expression(target, ctx);
+            }
+
             AstNode *val_type = check_expression(val, ctx);
 
             if (!is_error_type(target_type) && !is_error_type(val_type)) {
@@ -260,6 +325,9 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                                         get_type_name(target_type), get_type_name(val_type));
                     } else if (!types_match(val_type, target_type)) {
                         stmt->as.assign.value = ast_create_cast(clone_type_node(target_type), val, val->loc);
+                    }
+                    if (target_sym) {
+                        target_sym->is_initialized = true;
                     }
                 } else if (op == ASSIGN_MOD) {
                     if (!is_int(target_type)) {
@@ -313,12 +381,7 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                                             "Float or Int", get_type_name(val_type));
                         }
                     } else if (is_string(target_type)) {
-                        if (op == ASSIGN_ADD && is_string(val_type)) {
-                            // String append
-                        } else {
-                            sema_error_type(stmt->loc, "only '+=' is supported for String types",
-                                            "String", get_type_name(val_type));
-                        }
+                        sema_error(stmt->loc, "compound assignment operators are not supported for String");
                     } else if (is_pixel(target_type)) {
                         if (is_pixel(val_type) || is_numeric(val_type)) {
                             // Pixel op= Pixel or Pixel op= Scalar
@@ -327,11 +390,13 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                                             "Pixel or numeric scalar", get_type_name(val_type));
                         }
                     } else if (is_image(target_type)) {
-                        if (is_image(val_type) || is_numeric(val_type) || is_pixel(val_type)) {
-                            // Image op= Image, Image op= Scalar, Image op= Pixel
+                        if (is_pixel(val_type)) {
+                            sema_error(stmt->loc, "arithmetic compound assignment cannot mix Image and Pixel operands");
+                        } else if (is_image(val_type) || is_numeric(val_type)) {
+                            // Image op= Image, Image op= Scalar
                         } else {
                             sema_error_type(stmt->loc, "invalid operand for Image compound assignment",
-                                            "Image, Pixel, or numeric scalar", get_type_name(val_type));
+                                            "Image or numeric scalar", get_type_name(val_type));
                         }
                     } else {
                         sema_error_type(stmt->loc, "compound assignment operator not supported for target type",
@@ -503,6 +568,24 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 sema_error_name(expr->loc, "use of undeclared variable", name);
                 return get_type_error();
             }
+            // Check self-reference in variable's own initializer (e.g. Int a = a + 1;)
+            if (ctx->current_var_decl && ctx->current_var_decl->as.var_decl.name &&
+                strcmp(name, ctx->current_var_decl->as.var_decl.name) == 0) {
+                sema_error_name(expr->loc, "variable cannot be referenced in its own initializer", name);
+                return get_type_error();
+            }
+            // Check declare-before-use for global variables
+            if (sym->kind == SYMBOL_VAR && sym->loc.first_line > 0 && expr->loc.first_line > 0) {
+                if (sym->loc.first_line > expr->loc.first_line ||
+                    (sym->loc.first_line == expr->loc.first_line && sym->loc.first_column >= expr->loc.first_column)) {
+                    sema_error_name(expr->loc, "use of undeclared variable", name);
+                    return get_type_error();
+                }
+            }
+            if (!sym->is_initialized) {
+                sema_error_name(expr->loc, "use of uninitialized variable", name);
+                return get_type_error();
+            }
             return sym->type;
         }
 
@@ -613,9 +696,9 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     return get_type_int();
                 }
 
-                // Case F: string concatenation
-                if (op == BINOP_ADD && is_string(left) && is_string(right)) {
-                    return get_type_string();
+                if (is_string(left) || is_string(right)) {
+                    sema_error(expr->loc, "arithmetic operators are not supported for String operands");
+                    return get_type_error();
                 }
 
                 sema_error(expr->loc, "invalid operands for arithmetic operator");
@@ -677,15 +760,21 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     }
                     return get_type_bool();
                 }
-                if (is_string(left) && is_string(right)) {
-                    return get_type_bool();
+                if (is_string(left) || is_string(right)) {
+                    sema_error(expr->loc, "comparison operator requires numeric operands");
+                    return get_type_error();
                 }
-                sema_error(expr->loc, "comparison operator requires numeric operands (or String operands)");
+                sema_error(expr->loc, "comparison operator requires numeric operands");
                 return get_type_error();
             }
 
             // 5. Equality (==, !=)
             if (op == BINOP_EQ || op == BINOP_NE) {
+                if (is_image(left) || is_pixel(left) || is_array(left) || is_kernel(left) || is_string(left) ||
+                    is_image(right) || is_pixel(right) || is_array(right) || is_kernel(right) || is_string(right)) {
+                    sema_error(expr->loc, "equality operator '==' or '!=' cannot be applied to Image, Pixel, Array, Kernel, or String");
+                    return get_type_error();
+                }
                 if (is_numeric(left) && is_numeric(right)) {
                     if (is_float(left) && is_int(right)) {
                         expr->as.binary_expr.right = ast_create_cast(get_type_float(), expr->as.binary_expr.right, expr->as.binary_expr.right->loc);
@@ -727,8 +816,12 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             if (is_error_type(op_type)) return get_type_error();
 
             if (op == UNOP_NEG) {
-                if (!is_numeric(op_type) && !is_pixel(op_type)) {
-                    sema_error(expr->loc, "unary negation '-' requires numeric or Pixel operand");
+                if (is_pixel(op_type) || is_image(op_type)) {
+                    sema_error(expr->loc, "unary '-' cannot be applied to Pixel or Image");
+                    return get_type_error();
+                }
+                if (!is_numeric(op_type)) {
+                    sema_error(expr->loc, "unary negation '-' requires numeric operand");
                     return get_type_error();
                 }
                 return op_type;
@@ -830,6 +923,13 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     if (!is_int(idx_type)) {
                         sema_error_type(idx_node->loc, "index must be Int", "Int", get_type_name(idx_type));
                         return get_type_error();
+                    }
+                    if (curr_type->as.type.array_size > 0 && idx_node->kind == AST_LITERAL_INT) {
+                        int idx_val = idx_node->as.literal_int.value;
+                        if (idx_val < 0 || idx_val >= curr_type->as.type.array_size) {
+                            sema_error(idx_node->loc, "array index out of bounds");
+                            return get_type_error();
+                        }
                     }
                     curr_type = curr_type->as.type.element_type;
                     i++;
