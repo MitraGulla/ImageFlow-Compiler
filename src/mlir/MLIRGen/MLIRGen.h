@@ -6,6 +6,8 @@
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Location.h"
+#include "mlir/IR/Types.h"
+#include "mlir/IR/Value.h"
 #include "mlir/IR/OwningOpRef.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -111,6 +113,13 @@ public:
                                    AstNode *updateNode, const llvm::SmallVectorImpl<AstNode *> &nodesToScan);
   AstNode *collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNode *> &indices);
 
+  struct IndexTarget {
+    VariableInfo *var = nullptr;
+    mlir::Value slot;
+    llvm::SmallVector<mlir::Value, 4> indices;
+  };
+  bool resolveIndexTarget(AstNode *expr, IndexTarget &target);
+
   void recordStringVariable(llvm::StringRef name, const std::string &value);
   std::string getStringValue(AstNode *expr);
 
@@ -127,6 +136,22 @@ public:
   void storeScalar(mlir::Location loc, mlir::Value val, mlir::Value slot);
   mlir::Value castType(mlir::Location loc, mlir::Value val, mlir::Type targetTy);
 
+  mlir::LogicalResult generateInitGlobals(const llvm::SmallVectorImpl<AstNode *> &globalDecls);
+  mlir::LogicalResult generateImageGlobalGetter(AstNode *varNode);
+
+  struct GlobalVarInfo {
+    std::string name;
+    mlir::MemRefType type;
+    VarKind kind;
+    AstNode *astNode = nullptr;
+    mlir::Type elemType;
+  };
+
+  void bindGlobalVariables(mlir::Location loc, int64_t maxLine = -1);
+  GlobalVarInfo *findGlobalVar(llvm::StringRef name);
+  void storeStringBytes(mlir::Location loc, mlir::Value slot, llvm::StringRef str, int64_t maxLen);
+  static bool isStringMemRef(mlir::Type t);
+
 protected:
   mlir::MLIRContext &context;
   mlir::OpBuilder builder;
@@ -137,15 +162,11 @@ protected:
   mlir::func::FuncOp currentFuncOp;
   llvm::SmallVector<LoopState, 4> loopStack;
   
-  struct GlobalVarInfo {
-    std::string name;
-    mlir::MemRefType type;
-    VarKind kind;
-  };
   llvm::SmallVector<GlobalVarInfo, 4> globalVariables;
 
   mlir::Type currentReturnContext = nullptr;
   llvm::StringMap<std::string> stringTable;
+  llvm::StringMap<std::string> stringLiteralGlobals;
   int errorCount = 0;
 };
 
