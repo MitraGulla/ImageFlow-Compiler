@@ -229,7 +229,9 @@ AstNode *clone_type_node(const AstNode *type) {
     if (!type) return NULL;
     if (type->kind != AST_TYPE) return NULL;
     if (type->as.type.kind == TYPE_ARRAY) {
-        return create_array_type(clone_type_node(type->as.type.element_type));
+        AstNode *res = create_array_type(clone_type_node(type->as.type.element_type));
+        res->as.type.array_size = type->as.type.array_size;
+        return res;
     }
     return ast_create_primitive_type(type->as.type.kind, type->loc);
 }

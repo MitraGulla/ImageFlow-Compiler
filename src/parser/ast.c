@@ -90,6 +90,7 @@ AstNode *ast_create_array_type(AstNode *element_type, SourceLoc loc) {
     AstNode *node = allocate_node(AST_TYPE, loc);
     node->as.type.kind = TYPE_ARRAY;
     node->as.type.element_type = element_type;
+    node->as.type.array_size = -1;
     return node;
 }
 

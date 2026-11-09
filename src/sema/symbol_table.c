@@ -147,6 +147,7 @@ bool symbol_insert_var(SymbolTable *st, const char *name, AstNode *type, SourceL
     sym->type = type;
     sym->params = NULL;
     sym->loc = loc;
+    sym->is_initialized = true;
     sym->next = NULL;
     return insert_symbol(st, sym);
 }
@@ -159,6 +160,7 @@ bool symbol_insert_param(SymbolTable *st, const char *name, AstNode *type, Sourc
     sym->type = type;
     sym->params = NULL;
     sym->loc = loc;
+    sym->is_initialized = true;
     sym->next = NULL;
     return insert_symbol(st, sym);
 }
@@ -171,6 +173,7 @@ bool symbol_insert_func(SymbolTable *st, const char *name, AstNode *ret_type, As
     sym->type = ret_type;
     sym->params = params;
     sym->loc = loc;
+    sym->is_initialized = true;
     sym->next = NULL;
     return insert_symbol(st, sym);
 }
