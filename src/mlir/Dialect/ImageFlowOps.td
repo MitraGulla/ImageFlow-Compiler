@@ -455,6 +455,7 @@ def ImageFlow_AddOp : ImageFlow_Op<"add", [Pure]> {
   let arguments = (ins AnyType:$lhs, AnyType:$rhs);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
 }
 
 def ImageFlow_SubOp : ImageFlow_Op<"sub", [Pure]> {
@@ -469,6 +470,7 @@ def ImageFlow_SubOp : ImageFlow_Op<"sub", [Pure]> {
   let arguments = (ins AnyType:$lhs, AnyType:$rhs);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
 }
 
 def ImageFlow_MulOp : ImageFlow_Op<"mul", [Pure]> {
@@ -483,6 +485,7 @@ def ImageFlow_MulOp : ImageFlow_Op<"mul", [Pure]> {
   let arguments = (ins AnyType:$lhs, AnyType:$rhs);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
 }
 
 def ImageFlow_DivOp : ImageFlow_Op<"div", [Pure]> {
@@ -497,6 +500,68 @@ def ImageFlow_DivOp : ImageFlow_Op<"div", [Pure]> {
   let arguments = (ins AnyType:$lhs, AnyType:$rhs);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
+}
+
+// Bitwise operations on images, pixels and integer scalars
+
+def ImageFlow_AndOp : ImageFlow_Op<"and", [Pure]> {
+  let summary = "Element-wise bitwise AND";
+  let description = [{
+    Computes bitwise AND of two images, pixels, or image/pixel with an integer scalar.
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
+}
+
+def ImageFlow_OrOp : ImageFlow_Op<"or", [Pure]> {
+  let summary = "Element-wise bitwise OR";
+  let description = [{
+    Computes bitwise OR of two images, pixels, or image/pixel with an integer scalar.
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
+}
+
+def ImageFlow_XOrOp : ImageFlow_Op<"xor", [Pure]> {
+  let summary = "Element-wise bitwise XOR";
+  let description = [{
+    Computes bitwise XOR of two images, pixels, or image/pixel with an integer scalar.
+  }];
+
+  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+  let hasVerifier = 1;
+}
+
+// Pixel read,write indexing operations
+
+def ImageFlow_ReadPixelOp : ImageFlow_Op<"read_pixel", [MemoryEffects<[MemRead]>]> {
+  let summary = "Read a pixel from an image at (row, col)";
+  let description = [{
+    Reads a pixel from the given image at specified (row, col) coordinates.
+  }];
+
+  let arguments = (ins ImageFlow_ImageType:$image, Index:$row, Index:$col);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$image `,` $row `,` $col attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_WritePixelOp : ImageFlow_Op<"write_pixel", [MemoryEffects<[MemWrite]>]> {
+  let summary = "Write a pixel into an image at (row, col) in-place";
+  let description = [{
+    Writes a pixel value into the given image at specified (row, col) coordinates in-place.
+  }];
+
+  let arguments = (ins ImageFlow_ImageType:$image, Index:$row, Index:$col, ImageFlow_PixelType:$pixel);
+  let assemblyFormat = "$image `,` $row `,` $col `,` $pixel attr-dict `:` type($image) `,` type($row) `,` type($col) `,` type($pixel)";
 }
 
 #endif
