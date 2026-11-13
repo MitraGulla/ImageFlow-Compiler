@@ -36,7 +36,7 @@ static std::optional<double> getConstantFloatValue(mlir::Value val) {
   return std::nullopt;
 }
 
-// Check if an operation is a spatial filter and  simple arithmetic that commutes with grayscale
+// Check if an operation is a spatial filter and simple arithmetic that commutes with grayscale
 static bool isSpatialFilter(mlir::Operation *op) {
   return llvm::isa<mlir::imageflow::BlurOp,
                    mlir::imageflow::GaussianBlurOp,
@@ -257,8 +257,255 @@ struct DoubleFlipPattern : public mlir::OpRewritePattern<mlir::imageflow::FlipOp
   }
 };
 
-// Pattern Registration and pass Definition
+// img + 0.0 or 0.0 + img -> img
+struct AddZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::AddOp> {
+  using OpRewritePattern::OpRewritePattern;
 
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::AddOp addOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantFloatValue(addOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 0.0) {
+      rewriter.replaceOp(addOp, addOp.getLhs());
+      return mlir::success();
+    }
+    auto lhsVal = getConstantFloatValue(addOp.getLhs());
+    if (lhsVal.has_value() && lhsVal.value() == 0.0) {
+      rewriter.replaceOp(addOp, addOp.getRhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img - 0.0 -> img
+struct SubZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::SubOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::SubOp subOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantFloatValue(subOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 0.0) {
+      rewriter.replaceOp(subOp, subOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img * 1.0 or 1.0 * img -> img
+struct MulOnePattern : public mlir::OpRewritePattern<mlir::imageflow::MulOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::MulOp mulOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantFloatValue(mulOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 1.0) {
+      rewriter.replaceOp(mulOp, mulOp.getLhs());
+      return mlir::success();
+    }
+    auto lhsVal = getConstantFloatValue(mulOp.getLhs());
+    if (lhsVal.has_value() && lhsVal.value() == 1.0) {
+      rewriter.replaceOp(mulOp, mulOp.getRhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img / 1.0 -> img
+struct DivOnePattern : public mlir::OpRewritePattern<mlir::imageflow::DivOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::DivOp divOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantFloatValue(divOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 1.0) {
+      rewriter.replaceOp(divOp, divOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img & 255 -> img (mask with all ones is the same image)
+struct And255Pattern : public mlir::OpRewritePattern<mlir::imageflow::AndOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::AndOp andOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantIntValue(andOp.getRhs());
+    if (rhsVal.has_value() && (rhsVal.value() == 255 || rhsVal.value() == 0xFF)) {
+      rewriter.replaceOp(andOp, andOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img | 0 -> img
+struct OrZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::OrOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::OrOp orOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantIntValue(orOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 0) {
+      rewriter.replaceOp(orOp, orOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img ^ 0 or 0 ^ img -> img
+struct XorZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::XOrOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::XOrOp xorOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto rhsVal = getConstantIntValue(xorOp.getRhs());
+    if (rhsVal.has_value() && rhsVal.value() == 0) {
+      rewriter.replaceOp(xorOp, xorOp.getLhs());
+      return mlir::success();
+    }
+    auto lhsVal = getConstantIntValue(xorOp.getLhs());
+    if (lhsVal.has_value() && lhsVal.value() == 0) {
+      rewriter.replaceOp(xorOp, xorOp.getRhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img & img -> img
+struct AndSelfPattern : public mlir::OpRewritePattern<mlir::imageflow::AndOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::AndOp andOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    if (andOp.getLhs() == andOp.getRhs()) {
+      rewriter.replaceOp(andOp, andOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// img | img -> img
+struct OrSelfPattern : public mlir::OpRewritePattern<mlir::imageflow::OrOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::OrOp orOp,
+                                      mlir::PatternRewriter &rewriter) const override {
+    if (orOp.getLhs() == orOp.getRhs()) {
+      rewriter.replaceOp(orOp, orOp.getLhs());
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// (%img * c1) * c2 -> %img * (c1 * c2)
+struct MulChainPattern : public mlir::OpRewritePattern<mlir::imageflow::MulOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::MulOp op2,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto op1 = op2.getLhs().getDefiningOp<mlir::imageflow::MulOp>();
+    if (!op1 || !op1->hasOneUse())
+      return mlir::failure();
+
+    auto c2 = getConstantFloatValue(op2.getRhs());
+    auto c1 = getConstantFloatValue(op1.getRhs());
+    if (c1.has_value() && c2.has_value()) {
+      float combinedVal = static_cast<float>(c1.value() * c2.value());
+      auto loc = op2.getLoc();
+      auto cCombined = rewriter.create<mlir::arith::ConstantOp>(
+          loc, rewriter.getF32FloatAttr(combinedVal));
+      rewriter.replaceOpWithNewOp<mlir::imageflow::MulOp>(
+          op2, op2.getType(), op1.getLhs(), cCombined);
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// (%img + c1) + c2 -> %img + (c1 + c2)
+struct AddChainPattern : public mlir::OpRewritePattern<mlir::imageflow::AddOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::AddOp op2,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto op1 = op2.getLhs().getDefiningOp<mlir::imageflow::AddOp>();
+    if (!op1 || !op1->hasOneUse())
+      return mlir::failure();
+
+    auto c2 = getConstantFloatValue(op2.getRhs());
+    auto c1 = getConstantFloatValue(op1.getRhs());
+    if (c1.has_value() && c2.has_value()) {
+      float combinedVal = static_cast<float>(c1.value() + c2.value());
+      auto loc = op2.getLoc();
+      auto cCombined = rewriter.create<mlir::arith::ConstantOp>(
+          loc, rewriter.getF32FloatAttr(combinedVal));
+      rewriter.replaceOpWithNewOp<mlir::imageflow::AddOp>(
+          op2, op2.getType(), op1.getLhs(), cCombined);
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// (%img - c1) - c2 -> %img - (c1 + c2)
+struct SubChainPattern : public mlir::OpRewritePattern<mlir::imageflow::SubOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::SubOp op2,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto op1 = op2.getLhs().getDefiningOp<mlir::imageflow::SubOp>();
+    if (!op1 || !op1->hasOneUse())
+      return mlir::failure();
+
+    auto c2 = getConstantFloatValue(op2.getRhs());
+    auto c1 = getConstantFloatValue(op1.getRhs());
+    if (c1.has_value() && c2.has_value()) {
+      float combinedVal = static_cast<float>(c1.value() + c2.value());
+      auto loc = op2.getLoc();
+      auto cCombined = rewriter.create<mlir::arith::ConstantOp>(
+          loc, rewriter.getF32FloatAttr(combinedVal));
+      rewriter.replaceOpWithNewOp<mlir::imageflow::SubOp>(
+          op2, op2.getType(), op1.getLhs(), cCombined);
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// (%img / c1) / c2 -> %img / (c1 * c2)
+struct DivChainPattern : public mlir::OpRewritePattern<mlir::imageflow::DivOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult matchAndRewrite(mlir::imageflow::DivOp op2,
+                                      mlir::PatternRewriter &rewriter) const override {
+    auto op1 = op2.getLhs().getDefiningOp<mlir::imageflow::DivOp>();
+    if (!op1 || !op1->hasOneUse())
+      return mlir::failure();
+
+    auto c2 = getConstantFloatValue(op2.getRhs());
+    auto c1 = getConstantFloatValue(op1.getRhs());
+    if (c1.has_value() && c2.has_value() && c1.value() != 0.0 && c2.value() != 0.0) {
+      float combinedVal = static_cast<float>(c1.value() * c2.value());
+      auto loc = op2.getLoc();
+      auto cCombined = rewriter.create<mlir::arith::ConstantOp>(
+          loc, rewriter.getF32FloatAttr(combinedVal));
+      rewriter.replaceOpWithNewOp<mlir::imageflow::DivOp>(
+          op2, op2.getType(), op1.getLhs(), cCombined);
+      return mlir::success();
+    }
+    return mlir::failure();
+  }
+};
+
+// Pattern Registration and pass Definition
 void populateDomainSimplificationPatterns(mlir::RewritePatternSet &patterns) {
   patterns.add<
       // Color conversion
