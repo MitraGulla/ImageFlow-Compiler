@@ -10,40 +10,49 @@
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/Transforms/DialectConversion.h"
 
-namespace imageflow
-{
+namespace imageflow {
 
-    using namespace mlir;
-    using namespace mlir::imageflow;
+using namespace mlir;
+using namespace mlir::imageflow;
 
-    struct RGBPixel
-    {
-        Value r;
-        Value g;
-        Value b;
+struct RGBPixel {
+  Value r;
+  Value g;
+  Value b;
 
-        RGBPixel() : r(nullptr), g(nullptr), b(nullptr) {}
-        RGBPixel(Value red, Value green, Value blue) : r(red), g(green), b(blue) {}
+  RGBPixel() : r(nullptr), g(nullptr), b(nullptr) {}
+  RGBPixel(Value red, Value green, Value blue) : r(red), g(green), b(blue) {}
 
-        Value toVector(OpBuilder &builder, Location loc) const;
-        static RGBPixel fromVector(OpBuilder &builder, Location loc, Value vec);
-    };
+  Value toVector(OpBuilder &builder, Location loc) const;
+  static RGBPixel fromVector(OpBuilder &builder, Location loc, Value vec);
+};
 
-    MemRefType getImageMemRefType(MLIRContext *context);
-    VectorType getPixelVectorType(MLIRContext *context);
-    void configureImageFlowTypeConverter(TypeConverter &typeConverter);
+MemRefType getImageMemRefType(MLIRContext *context);
+VectorType getPixelVectorType(MLIRContext *context);
+void configureImageFlowTypeConverter(TypeConverter &typeConverter);
 
-    Value createF32Constant(OpBuilder &builder, Location loc, float val);
-    Value getOrEmitF32(OpBuilder &builder, Location loc, Value val);
-    Value ensureIndex(OpBuilder &builder, Location loc, Value val);
+Value createF32Constant(OpBuilder &builder, Location loc, float val);
+Value getOrEmitF32(OpBuilder &builder, Location loc, Value val);
+Value ensureIndex(OpBuilder &builder, Location loc, Value val);
 
-    void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
-                            Value &height, Value &width);
+void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
+                        Value &height, Value &width);
+Value allocateImageBuffer(OpBuilder &builder, Location loc, Value height, Value width);
 
-    RGBPixel loadRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x);
-    void storeRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x, RGBPixel pixel);
+void createImage2DLoop(OpBuilder &builder, Location loc, Value height, Value width,
+                       llvm::function_ref<void(OpBuilder &, Location, Value, Value)> bodyFn);
 
-    void populatePixelLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+RGBPixel loadRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x);
+void storeRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x, RGBPixel pixel);
+
+RGBPixel evalAdd(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs);
+RGBPixel evalSub(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs);
+RGBPixel evalMul(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, bool isScalar);
+RGBPixel evalDiv(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, bool isScalar);
+RGBPixel evalBitwise(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, unsigned opKind);
+
+void populatePixelLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+void populatePointwiseLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
 
 }
 

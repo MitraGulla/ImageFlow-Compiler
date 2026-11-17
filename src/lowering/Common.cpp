@@ -82,6 +82,27 @@ void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
   width = builder.create<memref::DimOp>(loc, imageMemRef, dim1);
 }
 
+Value allocateImageBuffer(OpBuilder &builder, Location loc, Value height, Value width) {
+  MemRefType memrefType = getImageMemRefType(builder.getContext());
+  return builder.create<memref::AllocOp>(loc, memrefType, ValueRange{height, width});
+}
+
+void createImage2DLoop(OpBuilder &builder, Location loc, Value height, Value width,
+                       llvm::function_ref<void(OpBuilder &, Location, Value, Value)> bodyFn) {
+  Value zero = builder.create<arith::ConstantIndexOp>(loc, 0);
+  Value one = builder.create<arith::ConstantIndexOp>(loc, 1);
+
+  auto yLoop = builder.create<scf::ForOp>(loc, zero, height, one);
+  OpBuilder yBuilder = OpBuilder::atBlockBegin(yLoop.getBody());
+  Value y = yLoop.getInductionVar();
+
+  auto xLoop = yBuilder.create<scf::ForOp>(loc, zero, width, one);
+  OpBuilder xBuilder = OpBuilder::atBlockBegin(xLoop.getBody());
+  Value x = xLoop.getInductionVar();
+
+  bodyFn(xBuilder, loc, y, x);
+}
+
 RGBPixel loadRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x) {
   Value idxY = ensureIndex(builder, loc, y);
   Value idxX = ensureIndex(builder, loc, x);
