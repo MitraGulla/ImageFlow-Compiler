@@ -51,6 +51,12 @@ RGBPixel evalMul(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, b
 RGBPixel evalDiv(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, bool isScalar);
 RGBPixel evalBitwise(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, unsigned opKind);
 
+RGBPixel evalClamp(OpBuilder &builder, Location loc, RGBPixel input, Value lo, Value hi);
+RGBPixel evalThreshold(OpBuilder &builder, Location loc, RGBPixel input, Value thresh,
+                       Value wR, Value wG, Value wB, Value c0, Value c255);
+RGBPixel evalGrayscale(OpBuilder &builder, Location loc, RGBPixel input,
+                      Value wR, Value wG, Value wB);
+
 void populatePixelLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
 void populatePointwiseLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
 

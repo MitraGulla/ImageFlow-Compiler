@@ -63,6 +63,37 @@ RGBPixel evalBitwise(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rh
                   applyBitwise(lhs.b, rhs.b));
 }
 
+RGBPixel evalClamp(OpBuilder &builder, Location loc, RGBPixel input, Value lo, Value hi) {
+  auto clampChannel = [&](Value ch) {
+    Value maxed = builder.create<arith::MaximumFOp>(loc, ch, lo);
+    return builder.create<arith::MinimumFOp>(loc, maxed, hi);
+  };
+  return RGBPixel(clampChannel(input.r), clampChannel(input.g), clampChannel(input.b));
+}
+
+RGBPixel evalThreshold(OpBuilder &builder, Location loc, RGBPixel input, Value thresh,
+                       Value wR, Value wG, Value wB, Value c0, Value c255) {
+  Value lum = builder.create<arith::AddFOp>(loc,
+      builder.create<arith::MulFOp>(loc, input.r, wR),
+      builder.create<arith::AddFOp>(loc,
+          builder.create<arith::MulFOp>(loc, input.g, wG),
+          builder.create<arith::MulFOp>(loc, input.b, wB)));
+
+  Value cond = builder.create<arith::CmpFOp>(loc, arith::CmpFPredicate::OGE, lum, thresh);
+  Value binaryVal = builder.create<arith::SelectOp>(loc, cond, c255, c0);
+  return RGBPixel(binaryVal, binaryVal, binaryVal);
+}
+
+RGBPixel evalGrayscale(OpBuilder &builder, Location loc, RGBPixel input,
+                      Value wR, Value wG, Value wB) {
+  Value lum = builder.create<arith::AddFOp>(loc,
+      builder.create<arith::MulFOp>(loc, input.r, wR),
+      builder.create<arith::AddFOp>(loc,
+          builder.create<arith::MulFOp>(loc, input.g, wG),
+          builder.create<arith::MulFOp>(loc, input.b, wB)));
+  return RGBPixel(lum, lum, lum);
+}
+
 namespace {
 
 static RGBPixel resolveOperandPixel(OpBuilder &builder, Location loc, Value val, Value y, Value x) {
@@ -174,9 +205,206 @@ struct BinaryPointwiseOpLowering : public OpConversionPattern<OpType> {
   }
 };
 
+struct ClampOpLowering : public OpConversionPattern<ClampOp> {
+  using OpConversionPattern<ClampOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(ClampOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    Type resultType = op.getType();
+
+    Value lo = getOrEmitF32(rewriter, loc, adaptor.getMinVal());
+    Value hi = getOrEmitF32(rewriter, loc, adaptor.getMaxVal());
+
+    if (isa<ImageType>(resultType)) {
+      Value inputMemRef = adaptor.getInput();
+      Value height, width;
+      getImageDimensions(rewriter, loc, inputMemRef, height, width);
+      Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+      createImage2DLoop(rewriter, loc, height, width,
+                        [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+        RGBPixel px = loadRGBPixel(b, loopLoc, inputMemRef, y, x);
+        RGBPixel clamped = evalClamp(b, loopLoc, px, lo, hi);
+        storeRGBPixel(b, loopLoc, outputMemRef, y, x, clamped);
+      });
+
+      rewriter.replaceOp(op, outputMemRef);
+      return success();
+    }
+
+    if (isa<PixelType>(resultType) || isa<VectorType>(resultType)) {
+      Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+      RGBPixel px = resolveOperandPixel(rewriter, loc, adaptor.getInput(), zero, zero);
+      RGBPixel clamped = evalClamp(rewriter, loc, px, lo, hi);
+      rewriter.replaceOp(op, clamped.toVector(rewriter, loc));
+      return success();
+    }
+
+    if (isa<FloatType>(resultType)) {
+      Value inVal = getOrEmitF32(rewriter, loc, adaptor.getInput());
+      Value maxed = rewriter.create<arith::MaximumFOp>(loc, inVal, lo);
+      Value res = rewriter.create<arith::MinimumFOp>(loc, maxed, hi);
+      rewriter.replaceOp(op, res);
+      return success();
+    }
+
+    if (isa<IntegerType>(resultType)) {
+      Value inVal = adaptor.getInput();
+      Value loInt = adaptor.getMinVal();
+      Value hiInt = adaptor.getMaxVal();
+      if (isa<FloatType>(loInt.getType()))
+        loInt = rewriter.create<arith::FPToSIOp>(loc, inVal.getType(), loInt);
+      if (isa<FloatType>(hiInt.getType()))
+        hiInt = rewriter.create<arith::FPToSIOp>(loc, inVal.getType(), hiInt);
+      Value maxed = rewriter.create<arith::MaxSIOp>(loc, inVal, loInt);
+      Value res = rewriter.create<arith::MinSIOp>(loc, maxed, hiInt);
+      rewriter.replaceOp(op, res);
+      return success();
+    }
+
+    return failure();
+  }
+};
+
+struct ThresholdOpLowering : public OpConversionPattern<ThresholdOp> {
+  using OpConversionPattern<ThresholdOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(ThresholdOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    Type resultType = op.getType();
+
+    Value thresh = getOrEmitF32(rewriter, loc, adaptor.getThreshold());
+    Value wR = createF32Constant(rewriter, loc, 0.299f);
+    Value wG = createF32Constant(rewriter, loc, 0.587f);
+    Value wB = createF32Constant(rewriter, loc, 0.114f);
+    Value c0 = createF32Constant(rewriter, loc, 0.0f);
+    Value c255 = createF32Constant(rewriter, loc, 255.0f);
+
+    if (isa<ImageType>(resultType)) {
+      Value inputMemRef = adaptor.getInput();
+      Value height, width;
+      getImageDimensions(rewriter, loc, inputMemRef, height, width);
+      Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+      createImage2DLoop(rewriter, loc, height, width,
+                        [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+        RGBPixel px = loadRGBPixel(b, loopLoc, inputMemRef, y, x);
+        RGBPixel bin = evalThreshold(b, loopLoc, px, thresh, wR, wG, wB, c0, c255);
+        storeRGBPixel(b, loopLoc, outputMemRef, y, x, bin);
+      });
+
+      rewriter.replaceOp(op, outputMemRef);
+      return success();
+    }
+
+    if (isa<PixelType>(resultType) || isa<VectorType>(resultType)) {
+      Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+      RGBPixel px = resolveOperandPixel(rewriter, loc, adaptor.getInput(), zero, zero);
+      RGBPixel bin = evalThreshold(rewriter, loc, px, thresh, wR, wG, wB, c0, c255);
+      rewriter.replaceOp(op, bin.toVector(rewriter, loc));
+      return success();
+    }
+
+    return failure();
+  }
+};
+
+struct GrayscaleOpLowering : public OpConversionPattern<GrayscaleOp> {
+  using OpConversionPattern<GrayscaleOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(GrayscaleOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    Type resultType = op.getType();
+
+    Value wR = createF32Constant(rewriter, loc, 0.299f);
+    Value wG = createF32Constant(rewriter, loc, 0.587f);
+    Value wB = createF32Constant(rewriter, loc, 0.114f);
+
+    if (isa<ImageType>(resultType)) {
+      Value inputMemRef = adaptor.getInput();
+      Value height, width;
+      getImageDimensions(rewriter, loc, inputMemRef, height, width);
+      Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+      createImage2DLoop(rewriter, loc, height, width,
+                        [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+        RGBPixel px = loadRGBPixel(b, loopLoc, inputMemRef, y, x);
+        RGBPixel gray = evalGrayscale(b, loopLoc, px, wR, wG, wB);
+        storeRGBPixel(b, loopLoc, outputMemRef, y, x, gray);
+      });
+
+      rewriter.replaceOp(op, outputMemRef);
+      return success();
+    }
+
+    if (isa<PixelType>(resultType) || isa<VectorType>(resultType)) {
+      Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+      RGBPixel px = resolveOperandPixel(rewriter, loc, adaptor.getInput(), zero, zero);
+      RGBPixel gray = evalGrayscale(rewriter, loc, px, wR, wG, wB);
+      rewriter.replaceOp(op, gray.toVector(rewriter, loc));
+      return success();
+    }
+
+    return failure();
+  }
+};
+
+struct MapOpLowering : public OpConversionPattern<MapOp> {
+  using OpConversionPattern<MapOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(MapOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    Value inputMemRef = adaptor.getInput();
+
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    VectorType pixelVecType = getPixelVectorType(rewriter.getContext());
+    StringRef fnName = op.getPixelFn();
+
+    createImage2DLoop(rewriter, loc, height, width,
+                      [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel inPx = loadRGBPixel(b, loopLoc, inputMemRef, y, x);
+      Value inVec = inPx.toVector(b, loopLoc);
+
+      auto callOp = b.create<func::CallOp>(loopLoc, fnName, pixelVecType, ValueRange{inVec});
+      RGBPixel outPx = RGBPixel::fromVector(b, loopLoc, callOp.getResult(0));
+
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, outPx);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+struct CopyOpLowering : public OpConversionPattern<CopyOp> {
+  using OpConversionPattern<CopyOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(CopyOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    Value inputMemRef = adaptor.getInput();
+
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+    rewriter.create<memref::CopyOp>(loc, inputMemRef, outputMemRef);
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
 }
 
-void populatePointwiseLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns) {
+void populatePointwiseLoweringPatterns(TypeConverter &typeConverter,
+                                      RewritePatternSet &patterns) {
   patterns.add<
       BinaryPointwiseOpLowering<AddOp, 0>,
       BinaryPointwiseOpLowering<SubOp, 1>,
@@ -184,7 +412,13 @@ void populatePointwiseLoweringPatterns(TypeConverter &typeConverter, RewritePatt
       BinaryPointwiseOpLowering<DivOp, 3>,
       BinaryPointwiseOpLowering<AndOp, 4>,
       BinaryPointwiseOpLowering<OrOp, 5>,
-      BinaryPointwiseOpLowering<XOrOp, 6>>(typeConverter, patterns.getContext());
+      BinaryPointwiseOpLowering<XOrOp, 6>,
+
+      ClampOpLowering,
+      ThresholdOpLowering,
+      GrayscaleOpLowering,
+      MapOpLowering,
+      CopyOpLowering>(typeConverter, patterns.getContext());
 }
 
 }
