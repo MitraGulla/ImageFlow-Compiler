@@ -211,4 +211,199 @@ RGBPixel evalBlur(OpBuilder &b, Location loc, PixelLoaderFn loader,
   return RGBPixel(finalR, finalG, finalB);
 }
 
+// Evaluates box blur from an image buffer
+RGBPixel evalBlur(OpBuilder &b, Location loc, Value inputMemRef,
+                  Value y, Value x, Value H, Value W, Value kSizeI32, StringRef boundary) {
+  return evalBlur(b, loc,
+      [&](OpBuilder &builder, Location l, Value sy, Value sx) {
+        return loadRGBPixel(builder, l, inputMemRef, sy, sx);
+      },
+      y, x, H, W, kSizeI32, boundary);
+}
+
+// Evaluates convolution using a pixel loader
+RGBPixel evalConvolve(OpBuilder &b, Location loc, PixelLoaderFn loader, Value kernelMemRef,
+                      Value y, Value x, Value H, Value W, StringRef boundary) {
+  Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+  Value one = b.create<arith::ConstantIndexOp>(loc, 1);
+  Value two = b.create<arith::ConstantIndexOp>(loc, 2);
+
+  Value kRows = b.create<memref::DimOp>(loc, kernelMemRef, zero);
+  Value kCols = b.create<memref::DimOp>(loc, kernelMemRef, one);
+  Value rH = b.create<arith::DivSIOp>(loc, kRows, two);
+  Value rW = b.create<arith::DivSIOp>(loc, kCols, two);
+
+  Value zeroF = createF32Constant(b, loc, 0.0f);
+
+  auto yLoop = b.create<scf::ForOp>(loc, zero, kRows, one, ValueRange{zeroF, zeroF, zeroF});
+  OpBuilder yB = OpBuilder::atBlockBegin(yLoop.getBody());
+  Value ky = yLoop.getInductionVar();
+  Value dy = yB.create<arith::SubIOp>(loc, ky, rH);
+
+  auto xLoop = yB.create<scf::ForOp>(loc, zero, kCols, one, yLoop.getRegionIterArgs());
+  OpBuilder xB = OpBuilder::atBlockBegin(xLoop.getBody());
+  Value kx = xLoop.getInductionVar();
+  Value dx = xB.create<arith::SubIOp>(loc, kx, rW);
+
+  Value weight = xB.create<memref::LoadOp>(loc, kernelMemRef, ValueRange{ky, kx});
+  RGBPixel sample = sampleWithBoundary(xB, loc, loader, y, x, H, W, dy, dx, boundary);
+
+  Value weightedR = xB.create<arith::MulFOp>(loc, sample.r, weight);
+  Value weightedG = xB.create<arith::MulFOp>(loc, sample.g, weight);
+  Value weightedB = xB.create<arith::MulFOp>(loc, sample.b, weight);
+
+  Value accR = xB.create<arith::AddFOp>(loc, xLoop.getRegionIterArgs()[0], weightedR);
+  Value accG = xB.create<arith::AddFOp>(loc, xLoop.getRegionIterArgs()[1], weightedG);
+  Value accB = xB.create<arith::AddFOp>(loc, xLoop.getRegionIterArgs()[2], weightedB);
+  xB.create<scf::YieldOp>(loc, ValueRange{accR, accG, accB});
+
+  yB.create<scf::YieldOp>(loc, xLoop.getResults());
+
+  return RGBPixel(yLoop.getResult(0), yLoop.getResult(1), yLoop.getResult(2));
+}
+
+// Evaluates convolution from an image buffer
+RGBPixel evalConvolve(OpBuilder &b, Location loc, Value inputMemRef, Value kernelMemRef,
+                      Value y, Value x, Value H, Value W, StringRef boundary) {
+  return evalConvolve(b, loc,
+      [&](OpBuilder &builder, Location l, Value sy, Value sx) {
+        return loadRGBPixel(builder, l, inputMemRef, sy, sx);
+      },
+      kernelMemRef, y, x, H, W, boundary);
+}
+
+// Generates normalized gaussian kernel weights
+Value createGaussianKernelMemRef(OpBuilder &b, Location loc, Value kValI32, Value sigmaF32) {
+  Value kValIndex = ensureIndex(b, loc, kValI32);
+  MemRefType kernelType = MemRefType::get({ShapedType::kDynamic, ShapedType::kDynamic}, b.getF32Type());
+  Value kernelMemRef = b.create<memref::AllocOp>(loc, kernelType, ValueRange{kValIndex, kValIndex});
+
+  Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+  Value one = b.create<arith::ConstantIndexOp>(loc, 1);
+  Value two = b.create<arith::ConstantIndexOp>(loc, 2);
+  Value zeroF = createF32Constant(b, loc, 0.0f);
+  Value twoF = createF32Constant(b, loc, 2.0f);
+
+  Value radius = b.create<arith::DivSIOp>(loc, kValIndex, two);
+  Value sigmaF = getOrEmitF32(b, loc, sigmaF32);
+  Value sigmaSq = b.create<arith::MulFOp>(loc, sigmaF, sigmaF);
+  Value twoSigmaSq = b.create<arith::MulFOp>(loc, twoF, sigmaSq);
+
+  auto yLoop = b.create<scf::ForOp>(loc, zero, kValIndex, one, ValueRange{zeroF});
+  OpBuilder yB = OpBuilder::atBlockBegin(yLoop.getBody());
+  Value ky = yLoop.getInductionVar();
+  Value dyIdx = yB.create<arith::SubIOp>(loc, ky, radius);
+  Value dyI32 = yB.create<arith::IndexCastOp>(loc, yB.getI32Type(), dyIdx);
+  Value dyF32 = yB.create<arith::SIToFPOp>(loc, yB.getF32Type(), dyI32);
+  Value dySq = yB.create<arith::MulFOp>(loc, dyF32, dyF32);
+
+  auto xLoop = yB.create<scf::ForOp>(loc, zero, kValIndex, one, yLoop.getRegionIterArgs());
+  OpBuilder xB = OpBuilder::atBlockBegin(xLoop.getBody());
+  Value kx = xLoop.getInductionVar();
+  Value dxIdx = xB.create<arith::SubIOp>(loc, kx, radius);
+  Value dxI32 = xB.create<arith::IndexCastOp>(loc, xB.getI32Type(), dxIdx);
+  Value dxF32 = xB.create<arith::SIToFPOp>(loc, xB.getF32Type(), dxI32);
+  Value dxSq = xB.create<arith::MulFOp>(loc, dxF32, dxF32);
+
+  Value distSq = xB.create<arith::AddFOp>(loc, dySq, dxSq);
+  Value negDistSq = xB.create<arith::NegFOp>(loc, distSq);
+  Value exponent = xB.create<arith::DivFOp>(loc, negDistSq, twoSigmaSq);
+  Value weight = xB.create<math::ExpOp>(loc, exponent);
+
+  xB.create<memref::StoreOp>(loc, weight, kernelMemRef, ValueRange{ky, kx});
+  Value currentSum = xLoop.getRegionIterArgs()[0];
+  Value nextSum = xB.create<arith::AddFOp>(loc, currentSum, weight);
+  xB.create<scf::YieldOp>(loc, ValueRange{nextSum});
+
+  yB.create<scf::YieldOp>(loc, xLoop.getResults());
+
+  Value totalSum = yLoop.getResult(0);
+
+  auto normY = b.create<scf::ForOp>(loc, zero, kValIndex, one);
+  OpBuilder nyB = OpBuilder::atBlockBegin(normY.getBody());
+  Value nky = normY.getInductionVar();
+
+  auto normX = nyB.create<scf::ForOp>(loc, zero, kValIndex, one);
+  OpBuilder nxB = OpBuilder::atBlockBegin(normX.getBody());
+  Value nkx = normX.getInductionVar();
+
+  Value rawW = nxB.create<memref::LoadOp>(loc, kernelMemRef, ValueRange{nky, nkx});
+  Value normW = nxB.create<arith::DivFOp>(loc, rawW, totalSum);
+  nxB.create<memref::StoreOp>(loc, normW, kernelMemRef, ValueRange{nky, nkx});
+
+  return kernelMemRef;
+}
+
+// Evaluates median filter using a pixel loader
+RGBPixel evalMedianFilter(OpBuilder &b, Location loc, PixelLoaderFn loader,
+                          Value y, Value x, Value H, Value W, Value kSizeI32, 
+                          StringRef boundary, Value bufR, Value bufG, Value bufB) {
+  Value kValIndex = b.create<arith::IndexCastOp>(loc, b.getIndexType(), kSizeI32);
+  Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+  Value one = b.create<arith::ConstantIndexOp>(loc, 1);
+  Value two = b.create<arith::ConstantIndexOp>(loc, 2);
+
+  Value radius = b.create<arith::DivSIOp>(loc, kValIndex, two);
+  Value totalTaps = b.create<arith::MulIOp>(loc, kValIndex, kValIndex);
+  Value midTap = b.create<arith::DivSIOp>(loc, totalTaps, two);
+  Value sortSteps = b.create<arith::AddIOp>(loc, midTap, one);
+
+  if (!bufR) {
+    MemRefType tapBufType = MemRefType::get({ShapedType::kDynamic}, b.getF32Type());
+    bufR = b.create<memref::AllocaOp>(loc, tapBufType, ValueRange{totalTaps});
+    bufG = b.create<memref::AllocaOp>(loc, tapBufType, ValueRange{totalTaps});
+    bufB = b.create<memref::AllocaOp>(loc, tapBufType, ValueRange{totalTaps});
+  }
+
+  auto ySample = b.create<scf::ForOp>(loc, zero, kValIndex, one);
+  OpBuilder yB = OpBuilder::atBlockBegin(ySample.getBody());
+  Value ky = ySample.getInductionVar();
+  Value dy = yB.create<arith::SubIOp>(loc, ky, radius);
+  Value rowOffset = yB.create<arith::MulIOp>(loc, ky, kValIndex);
+
+  auto xSample = yB.create<scf::ForOp>(loc, zero, kValIndex, one);
+  OpBuilder xB = OpBuilder::atBlockBegin(xSample.getBody());
+  Value kx = xSample.getInductionVar();
+  Value dx = xB.create<arith::SubIOp>(loc, kx, radius);
+  Value tapIdx = xB.create<arith::AddIOp>(loc, rowOffset, kx);
+
+  RGBPixel sample = sampleWithBoundary(xB, loc, loader, y, x, H, W, dy, dx, boundary);
+  xB.create<memref::StoreOp>(loc, sample.r, bufR, ValueRange{tapIdx});
+  xB.create<memref::StoreOp>(loc, sample.g, bufG, ValueRange{tapIdx});
+  xB.create<memref::StoreOp>(loc, sample.b, bufB, ValueRange{tapIdx});
+
+  auto sortBuffer = [&](Value buf) -> Value {
+    auto outerSort = b.create<scf::ForOp>(loc, zero, sortSteps, one);
+    OpBuilder sortB = OpBuilder::atBlockBegin(outerSort.getBody());
+    Value i = outerSort.getInductionVar();
+    Value iPlus1 = sortB.create<arith::AddIOp>(loc, i, one);
+    Value curVal = sortB.create<memref::LoadOp>(loc, buf, ValueRange{i});
+
+    auto innerMin = sortB.create<scf::ForOp>(loc, iPlus1, totalTaps, one, ValueRange{curVal, i});
+    OpBuilder minB = OpBuilder::atBlockBegin(innerMin.getBody());
+    Value j = innerMin.getInductionVar();
+    Value minVal = innerMin.getRegionIterArgs()[0];
+    Value minIdx = innerMin.getRegionIterArgs()[1];
+
+    Value jVal = minB.create<memref::LoadOp>(loc, buf, ValueRange{j});
+    Value isLess = minB.create<arith::CmpFOp>(loc, arith::CmpFPredicate::OLT, jVal, minVal);
+    Value newMinVal = minB.create<arith::SelectOp>(loc, isLess, jVal, minVal);
+    Value newMinIdx = minB.create<arith::SelectOp>(loc, isLess, j, minIdx);
+    minB.create<scf::YieldOp>(loc, ValueRange{newMinVal, newMinIdx});
+
+    Value foundMin = innerMin.getResult(0);
+    Value foundIdx = innerMin.getResult(1);
+
+    sortB.create<memref::StoreOp>(loc, foundMin, buf, ValueRange{i});
+    sortB.create<memref::StoreOp>(loc, curVal, buf, ValueRange{foundIdx});
+
+    return b.create<memref::LoadOp>(loc, buf, ValueRange{midTap});
+  };
+
+  Value medR = sortBuffer(bufR);
+  Value medG = sortBuffer(bufG);
+  Value medB = sortBuffer(bufB);
+  return RGBPixel(medR, medG, medB);
+}
+
 }
