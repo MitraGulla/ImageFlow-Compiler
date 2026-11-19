@@ -406,4 +406,302 @@ RGBPixel evalMedianFilter(OpBuilder &b, Location loc, PixelLoaderFn loader,
   return RGBPixel(medR, medG, medB);
 }
 
+// Evaluates median filter from an image buffer
+RGBPixel evalMedianFilter(OpBuilder &b, Location loc, Value inputMemRef,
+                          Value y, Value x, Value H, Value W, Value kSizeI32, StringRef boundary,
+                          Value bufR, Value bufG, Value bufB) {
+  return evalMedianFilter(b, loc,
+      [&](OpBuilder &builder, Location l, Value sy, Value sx) {
+        return loadRGBPixel(builder, l, inputMemRef, sy, sx);
+      },
+      y, x, H, W, kSizeI32, boundary, bufR, bufG, bufB);
+}
+
+namespace {
+
+// kernel constant operation
+struct KernelConstantOpLowering : public OpConversionPattern<KernelConstantOp> {
+  using OpConversionPattern<KernelConstantOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(KernelConstantOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    int64_t rows = op.getRows();
+    int64_t cols = op.getCols();
+
+    Value cRows = rewriter.create<arith::ConstantIndexOp>(loc, rows);
+    Value cCols = rewriter.create<arith::ConstantIndexOp>(loc, cols);
+    MemRefType memrefType = MemRefType::get({ShapedType::kDynamic, ShapedType::kDynamic}, rewriter.getF32Type());
+    Value kMem = rewriter.create<memref::AllocOp>(loc, memrefType, ValueRange{cRows, cCols});
+
+    ArrayAttr vals = op.getValues();
+    for (int64_t r = 0; r < rows; ++r) {
+      Value rIdx = rewriter.create<arith::ConstantIndexOp>(loc, r);
+      for (int64_t c = 0; c < cols; ++c) {
+        Value cIdx = rewriter.create<arith::ConstantIndexOp>(loc, c);
+        float v = llvm::cast<FloatAttr>(vals[r * cols + c]).getValueAsDouble();
+        Value vConst = createF32Constant(rewriter, loc, v);
+        rewriter.create<memref::StoreOp>(loc, vConst, kMem, ValueRange{rIdx, cIdx});
+      }
+    }
+
+    rewriter.replaceOp(op, kMem);
+    return success();
+  }
+};
+
+// blur operation
+struct BlurOpLowering : public OpConversionPattern<BlurOp> {
+  using OpConversionPattern<BlurOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(BlurOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    Value kValI32 = adaptor.getKernelSize();
+    StringRef boundary = op.getBoundary();
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalBlur(b, loopLoc, inputMemRef, y, x, height, width, kValI32, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// sobel operation
+struct SobelOpLowering : public OpConversionPattern<SobelOp> {
+  using OpConversionPattern<SobelOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(SobelOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    StringRef boundary = op.getBoundary();
+    StringRef dir = op.getDirection();
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel grad = evalSobel(b, loopLoc, inputMemRef, y, x, height, width, dir, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, grad);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// prewitt operation
+struct PrewittOpLowering : public OpConversionPattern<PrewittOp> {
+  using OpConversionPattern<PrewittOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(PrewittOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    StringRef boundary = op.getBoundary();
+    StringRef dir = op.getDirection();
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel grad = evalPrewitt(b, loopLoc, inputMemRef, y, x, height, width, dir, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, grad);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// sharpen operation
+struct SharpenOpLowering : public OpConversionPattern<SharpenOp> {
+  using OpConversionPattern<SharpenOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(SharpenOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    Value strength = getOrEmitF32(rewriter, loc, adaptor.getStrength());
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalSharpen(b, loopLoc, inputMemRef, y, x, height, width, strength);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// laplacian operation
+struct LaplacianOpLowering : public OpConversionPattern<LaplacianOp> {
+  using OpConversionPattern<LaplacianOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(LaplacianOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    StringRef boundary = op.getBoundary();
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalLaplacian(b, loopLoc, inputMemRef, y, x, height, width, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// convolve operation
+struct ConvolveOpLowering : public OpConversionPattern<ConvolveOp> {
+  using OpConversionPattern<ConvolveOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(ConvolveOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value kernelMemRef = adaptor.getKernel();
+
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+    StringRef boundary = op.getBoundary();
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalConvolve(b, loopLoc, inputMemRef, kernelMemRef, y, x, height, width, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// median filter operation
+struct MedianFilterOpLowering : public OpConversionPattern<MedianFilterOp> {
+  using OpConversionPattern<MedianFilterOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(MedianFilterOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    Value kValI32 = adaptor.getKernelSize();
+    StringRef boundary = op.getBoundary();
+
+    Value kValIndex = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), kValI32);
+    Value totalTaps = rewriter.create<arith::MulIOp>(loc, kValIndex, kValIndex);
+    MemRefType tapBufType = MemRefType::get({ShapedType::kDynamic}, rewriter.getF32Type());
+    Value bufR = rewriter.create<memref::AllocOp>(loc, tapBufType, ValueRange{totalTaps});
+    Value bufG = rewriter.create<memref::AllocOp>(loc, tapBufType, ValueRange{totalTaps});
+    Value bufB = rewriter.create<memref::AllocOp>(loc, tapBufType, ValueRange{totalTaps});
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalMedianFilter(b, loopLoc, inputMemRef, y, x, height, width, kValI32, boundary,
+                                    bufR, bufG, bufB);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.create<memref::DeallocOp>(loc, bufR);
+    rewriter.create<memref::DeallocOp>(loc, bufG);
+    rewriter.create<memref::DeallocOp>(loc, bufB);
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+// gaussian blur operation
+struct GaussianBlurOpLowering : public OpConversionPattern<GaussianBlurOp> {
+  using OpConversionPattern<GaussianBlurOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(GaussianBlurOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Location loc = op.getLoc();
+    if (!isa<ImageType>(op.getType()))
+      return failure();
+
+    Value inputMemRef = adaptor.getInput();
+    Value height, width;
+    getImageDimensions(rewriter, loc, inputMemRef, height, width);
+    Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);
+
+    Value kValI32 = adaptor.getKernelSize();
+    Value sigmaF32 = adaptor.getSigma();
+    StringRef boundary = op.getBoundary();
+
+    Value kernelMemRef = createGaussianKernelMemRef(rewriter, loc, kValI32, sigmaF32);
+
+    createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
+      RGBPixel p = evalConvolve(b, loopLoc, inputMemRef, kernelMemRef, y, x, height, width, boundary);
+      storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
+    });
+
+    rewriter.create<memref::DeallocOp>(loc, kernelMemRef);
+
+    rewriter.replaceOp(op, outputMemRef);
+    return success();
+  }
+};
+
+}
+
+// Register stencil patterns
+void populateSpatialStencilLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns) {
+  patterns.add<KernelConstantOpLowering,
+               BlurOpLowering,
+               SobelOpLowering,
+               PrewittOpLowering,
+               SharpenOpLowering,
+               LaplacianOpLowering,
+               ConvolveOpLowering,
+               MedianFilterOpLowering,
+               GaussianBlurOpLowering>(typeConverter, patterns.getContext());
+}
+
 }
