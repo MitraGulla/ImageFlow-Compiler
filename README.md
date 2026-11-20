@@ -2,23 +2,25 @@
 
 ImageFlow is a domain-specific language for building image processing pipelines. It lets you express operations like filtering, convolutions, edge detection, and custom pixel transformations using a simple C-like syntax.
 
-This repository contains the compiler frontend up to semantic analysis:
+This repository contains the compiler implementation:
 - **Lexer** (`flex`): Scans input files into tokens, operators, and literals.
 - **Parser** (`bison`): Parses the grammar and constructs the Abstract Syntax Tree (AST).
 - **Semantic Analyzer**: Checks types, manages symbol table scopes, and enforces domain rules (such as odd kernel dimensions, valid neighborhood sizes, and function signatures).
-
+- **MLIR & LLVM Pipeline** (`MLIR to LLVM`): Generates high-level `imageflow` MLIR, applies domain optimization passes (simplification, geometric hoisting, pipeline fusion), lowers to standard dialects (`memref`, `scf`, `arith`, `vector`), performs mid-level loop and memory optimizations (loop-invariant code motion, 2D loop coalescing, stencil unrolling, and buffer deallocation), translates to the LLVM dialect / LLVM IR, and emits standalone native executables via `build/image_driver`.
 ---
 
 ## Prerequisites
 
-- `gcc`
+- `clang` / `gcc`
 - `make`
 - `bison`
 - `flex`
+- `libstb-dev`
 
 On Ubuntu/Debian:
 ```bash
-sudo apt-get install build-essential bison flex
+sudo apt-get update
+sudo apt-get install -y build-essential clang bison flex libstb-dev
 ```
 
 ---
@@ -31,9 +33,11 @@ To compile the drivers:
 make
 ```
 
-This builds two executables in `build/`:
+This builds the executables in `build/`:
+- `build/image_driver`: Full compiler driver for MLIR generation, optimization, and binary compilation.
 - `build/parser_driver`: Runs the lexer and parser, then prints tokens and the AST.
 - `build/sema_driver`: Runs parsing and full semantic analysis.
+- `build/mlir_driver`: Runs parsing, semantic analysis, and MLIR generation.
 
 To clean the build directory and generated test outputs:
 ```bash
@@ -59,9 +63,42 @@ Run only semantic analysis tests:
 make test_sema
 ```
 
+Run only MLIR generation tests:
+```bash
+make test_mlir
+```
+
+Run only optimization pass tests:
+```bash
+make test_passes
+```
+
+Run only lowering tests:
+```bash
+make test_lowering
+```
+
+Run end-to-end ImageFlow pipeline tests:
+```bash
+make test_imageflow
+```
+
 ---
 
 ## Running Manually
+
+# Compiler Driver (`image_driver`)
+
+### Compile directly to a native executable:
+```bash
+./build/image_driver <input_file.if> --compile -o <output_binary>
+```
+
+Example:
+```bash
+./build/image_driver Test/imageflow/test1/test1.if --compile -o test1_app
+./test1_app
+```
 
 ### Semantic Analyzer
 ```bash
