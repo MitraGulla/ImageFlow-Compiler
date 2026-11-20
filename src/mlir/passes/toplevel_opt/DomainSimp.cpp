@@ -1,4 +1,5 @@
 #include "Passes.h"
+#include "OptLogger.h"
 #include "mlir/Dialect/ImageFlowOps.h"
 #include "mlir/Dialect/ImageFlowDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -36,14 +37,20 @@ static std::optional<double> getConstantFloatValue(mlir::Value val) {
   return std::nullopt;
 }
 
-// Check if an operation is a spatial filter and simple arithmetic that commutes with grayscale
+// Check if an operation is a linear spatial filter that commutes with grayscale
 static bool isSpatialFilter(mlir::Operation *op) {
+  if (auto sobel = llvm::dyn_cast<mlir::imageflow::SobelOp>(op)) {
+    llvm::StringRef dir = sobel.getDirection();
+    return dir == "X" || dir == "Y" || dir == "HORIZONTAL" || dir == "VERTICAL";
+  }
+  if (auto prewitt = llvm::dyn_cast<mlir::imageflow::PrewittOp>(op)) {
+    llvm::StringRef dir = prewitt.getDirection();
+    return dir == "X" || dir == "Y" || dir == "HORIZONTAL" || dir == "VERTICAL";
+  }
   return llvm::isa<mlir::imageflow::BlurOp,
                    mlir::imageflow::GaussianBlurOp,
                    mlir::imageflow::LaplacianOp,
                    mlir::imageflow::SharpenOp,
-                   mlir::imageflow::SobelOp,
-                   mlir::imageflow::PrewittOp,
                    mlir::imageflow::ConvolveOp>(op);
 }
 
@@ -53,7 +60,6 @@ static bool isScalarMath(mlir::Operation *op) {
                    mlir::imageflow::SubOp,
                    mlir::imageflow::DivOp>(op);
 }
-
 
 // Run grayscale first before spatial filters and scalar math
 struct GrayscaleFirstPattern : public mlir::OpRewritePattern<mlir::imageflow::GrayscaleOp> {
@@ -76,6 +82,8 @@ struct GrayscaleFirstPattern : public mlir::OpRewritePattern<mlir::imageflow::Gr
       mapping.map(producer->getOperand(0), newGray.getResult());
       mlir::Operation *newFilter = rewriter.clone(*producer, mapping);
       rewriter.replaceOp(grayOp, newFilter->getResult(0));
+      OptLogger::record("Pass 1: Domain Simplifications", "GrayscaleFirstPattern",
+                        "Reordered grayscale before spatial filter to reduce channels early", grayOp.getLoc());
       return mlir::success();
     }
 
@@ -87,6 +95,8 @@ struct GrayscaleFirstPattern : public mlir::OpRewritePattern<mlir::imageflow::Gr
         mapping.map(producer->getOperand(0), newGray.getResult());
         mlir::Operation *newMath = rewriter.clone(*producer, mapping);
         rewriter.replaceOp(grayOp, newMath->getResult(0));
+        OptLogger::record("Pass 1: Domain Simplifications", "GrayscaleFirstPattern",
+                          "Reordered grayscale before scalar math to reduce channels early", grayOp.getLoc());
         return mlir::success();
       }
     }
@@ -110,6 +120,8 @@ struct RemoveExtraGrayscalePattern : public mlir::OpRewritePattern<mlir::imagefl
     if (llvm::isa<mlir::imageflow::GrayscaleOp,
                   mlir::imageflow::ThresholdOp>(producer)) {
       rewriter.replaceOp(grayOp, input);
+      OptLogger::record("Pass 1: Domain Simplifications", "RemoveExtraGrayscalePattern",
+                        "Eliminated redundant grayscale conversion on monochrome image", grayOp.getLoc());
       return mlir::success();
     }
 
@@ -128,6 +140,8 @@ struct Remove1x1FilterPattern : public mlir::OpRewritePattern<FilterOp> {
     auto k = getConstantIntValue(filterOp.getKernelSize());
     if (k.has_value() && k.value() <= 1) {
       rewriter.replaceOp(filterOp, filterOp.getInput());
+      OptLogger::record("Pass 1: Domain Simplifications", "Remove1x1FilterPattern",
+                        "Eliminated 1x1 filter (identity)", filterOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -143,6 +157,8 @@ struct RemoveZeroSharpenPattern : public mlir::OpRewritePattern<mlir::imageflow:
     auto strength = getConstantFloatValue(sharpOp.getStrength());
     if (strength.has_value() && strength.value() == 0.0) {
       rewriter.replaceOp(sharpOp, sharpOp.getInput());
+      OptLogger::record("Pass 1: Domain Simplifications", "RemoveZeroSharpenPattern",
+                        "Eliminated sharpen with 0 strength (identity)", sharpOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -165,6 +181,8 @@ struct RemoveClampAfterThresholdPattern : public mlir::OpRewritePattern<mlir::im
     if (minVal.has_value() && maxVal.has_value()) {
       if (minVal.value() <= 0.0 && maxVal.value() >= 255.0) {
         rewriter.replaceOp(clampOp, input);
+        OptLogger::record("Pass 1: Domain Simplifications", "RemoveClampAfterThresholdPattern",
+                          "Eliminated redundant clamp on already-binarized image", clampOp.getLoc());
         return mlir::success();
       }
     }
@@ -188,24 +206,37 @@ struct MergeClampsPattern : public mlir::OpRewritePattern<mlir::imageflow::Clamp
     auto max2 = getConstantFloatValue(clamp2.getMaxVal());
 
     if (min1.has_value() && max1.has_value() && min2.has_value() && max2.has_value()) {
-      double newMin = std::max(min1.value(), min2.value());
-      double newMax = std::min(max1.value(), max2.value());
+      double a = min1.value();
+      double b = max1.value();
+      double c = min2.value();
+      double d = max2.value();
+
+      double newMin = std::min(std::max(a, c), d);
+      double newMax = std::max(std::min(b, d), c);
 
       auto loc = clamp2.getLoc();
-      auto minAttr = rewriter.getF32FloatAttr(static_cast<float>(newMin));
-      auto maxAttr = rewriter.getF32FloatAttr(static_cast<float>(newMax));
-      auto cMin = rewriter.create<mlir::arith::ConstantOp>(loc, minAttr);
-      auto cMax = rewriter.create<mlir::arith::ConstantOp>(loc, maxAttr);
+      mlir::Value cMin, cMax;
+      if (llvm::isa<mlir::IntegerType>(clamp2.getMinVal().getType())) {
+        cMin = rewriter.create<mlir::arith::ConstantIntOp>(loc, static_cast<int64_t>(newMin), 32);
+        cMax = rewriter.create<mlir::arith::ConstantIntOp>(loc, static_cast<int64_t>(newMax), 32);
+      } else {
+        auto minAttr = rewriter.getF32FloatAttr(static_cast<float>(newMin));
+        auto maxAttr = rewriter.getF32FloatAttr(static_cast<float>(newMax));
+        cMin = rewriter.create<mlir::arith::ConstantOp>(loc, minAttr);
+        cMax = rewriter.create<mlir::arith::ConstantOp>(loc, maxAttr);
+      }
 
       rewriter.replaceOpWithNewOp<mlir::imageflow::ClampOp>(
           clamp2, clamp2.getType(), clamp1.getInput(), cMin, cMax);
+      OptLogger::record("Pass 1: Domain Simplifications", "MergeClampsPattern",
+                        "Merged consecutive clamp operations into a single range", clamp2.getLoc());
       return mlir::success();
     }
     return mlir::failure();
   }
 };
 
-// Threshold on already thresholded image is removed
+// Threshold on already thresholded image is removed (only sound when 0 < t2 < 255)
 struct RemoveDoubleThresholdPattern : public mlir::OpRewritePattern<mlir::imageflow::ThresholdOp> {
   using OpRewritePattern::OpRewritePattern;
 
@@ -213,8 +244,13 @@ struct RemoveDoubleThresholdPattern : public mlir::OpRewritePattern<mlir::imagef
                                       mlir::PatternRewriter &rewriter) const override {
     mlir::Value input = threshOp.getInput();
     if (input.getDefiningOp<mlir::imageflow::ThresholdOp>()) {
-      rewriter.replaceOp(threshOp, input);
-      return mlir::success();
+      auto t2 = getConstantFloatValue(threshOp.getThreshold());
+      if (t2.has_value() && t2.value() > 0.0 && t2.value() < 255.0) {
+        rewriter.replaceOp(threshOp, input);
+        OptLogger::record("Pass 1: Domain Simplifications", "RemoveDoubleThresholdPattern",
+                          "Folded consecutive thresholds into a single threshold", threshOp.getLoc());
+        return mlir::success();
+      }
     }
     return mlir::failure();
   }
@@ -231,6 +267,8 @@ struct RotateZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::Rotate
       int64_t deg = ((angle.value() % 360) + 360) % 360;
       if (deg == 0) {
         rewriter.replaceOp(rotOp, rotOp.getInput());
+        OptLogger::record("Pass 1: Domain Simplifications", "RotateZeroPattern",
+                          "Eliminated 0-degree rotation (identity)", rotOp.getLoc());
         return mlir::success();
       }
     }
@@ -250,12 +288,15 @@ struct DoubleFlipPattern : public mlir::OpRewritePattern<mlir::imageflow::FlipOp
 
     if (flip1.getDirection() == flip2.getDirection()) {
       rewriter.replaceOp(flip2, flip1.getInput());
+      OptLogger::record("Pass 1: Domain Simplifications", "DoubleFlipPattern",
+                        "Folded consecutive flips into identity", flip2.getLoc());
       return mlir::success();
     }
 
     return mlir::failure();
   }
 };
+
 
 // img + 0.0 or 0.0 + img -> img
 struct AddZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::AddOp> {
@@ -266,11 +307,15 @@ struct AddZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::AddOp> {
     auto rhsVal = getConstantFloatValue(addOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 0.0) {
       rewriter.replaceOp(addOp, addOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity addition (x + 0)", addOp.getLoc());
       return mlir::success();
     }
     auto lhsVal = getConstantFloatValue(addOp.getLhs());
     if (lhsVal.has_value() && lhsVal.value() == 0.0) {
       rewriter.replaceOp(addOp, addOp.getRhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity addition (0 + x)", addOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -286,6 +331,8 @@ struct SubZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::SubOp> {
     auto rhsVal = getConstantFloatValue(subOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 0.0) {
       rewriter.replaceOp(subOp, subOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity subtraction (x - 0)", subOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -301,11 +348,15 @@ struct MulOnePattern : public mlir::OpRewritePattern<mlir::imageflow::MulOp> {
     auto rhsVal = getConstantFloatValue(mulOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 1.0) {
       rewriter.replaceOp(mulOp, mulOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity multiplication (x * 1)", mulOp.getLoc());
       return mlir::success();
     }
     auto lhsVal = getConstantFloatValue(mulOp.getLhs());
     if (lhsVal.has_value() && lhsVal.value() == 1.0) {
       rewriter.replaceOp(mulOp, mulOp.getRhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity multiplication (1 * x)", mulOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -321,21 +372,8 @@ struct DivOnePattern : public mlir::OpRewritePattern<mlir::imageflow::DivOp> {
     auto rhsVal = getConstantFloatValue(divOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 1.0) {
       rewriter.replaceOp(divOp, divOp.getLhs());
-      return mlir::success();
-    }
-    return mlir::failure();
-  }
-};
-
-// img & 255 -> img (mask with all ones is the same image)
-struct And255Pattern : public mlir::OpRewritePattern<mlir::imageflow::AndOp> {
-  using OpRewritePattern::OpRewritePattern;
-
-  mlir::LogicalResult matchAndRewrite(mlir::imageflow::AndOp andOp,
-                                      mlir::PatternRewriter &rewriter) const override {
-    auto rhsVal = getConstantIntValue(andOp.getRhs());
-    if (rhsVal.has_value() && (rhsVal.value() == 255 || rhsVal.value() == 0xFF)) {
-      rewriter.replaceOp(andOp, andOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity division (x / 1)", divOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -351,6 +389,8 @@ struct OrZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::OrOp> {
     auto rhsVal = getConstantIntValue(orOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 0) {
       rewriter.replaceOp(orOp, orOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity bitwise OR (x | 0)", orOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -366,39 +406,47 @@ struct XorZeroPattern : public mlir::OpRewritePattern<mlir::imageflow::XOrOp> {
     auto rhsVal = getConstantIntValue(xorOp.getRhs());
     if (rhsVal.has_value() && rhsVal.value() == 0) {
       rewriter.replaceOp(xorOp, xorOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity bitwise XOR (x ^ 0)", xorOp.getLoc());
       return mlir::success();
     }
     auto lhsVal = getConstantIntValue(xorOp.getLhs());
     if (lhsVal.has_value() && lhsVal.value() == 0) {
       rewriter.replaceOp(xorOp, xorOp.getRhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated identity bitwise XOR (0 ^ x)", xorOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
   }
 };
 
-// img & img -> img
+// a & a -> a (only on integer types to avoid lossy float truncation on images)
 struct AndSelfPattern : public mlir::OpRewritePattern<mlir::imageflow::AndOp> {
   using OpRewritePattern::OpRewritePattern;
 
   mlir::LogicalResult matchAndRewrite(mlir::imageflow::AndOp andOp,
                                       mlir::PatternRewriter &rewriter) const override {
-    if (andOp.getLhs() == andOp.getRhs()) {
+    if (llvm::isa<mlir::IntegerType>(andOp.getType()) && andOp.getLhs() == andOp.getRhs()) {
       rewriter.replaceOp(andOp, andOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated idempotent bitwise AND (x & x)", andOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
   }
 };
 
-// img | img -> img
+// a | a -> a (only on integer types to avoid lossy float truncation on images)
 struct OrSelfPattern : public mlir::OpRewritePattern<mlir::imageflow::OrOp> {
   using OpRewritePattern::OpRewritePattern;
 
   mlir::LogicalResult matchAndRewrite(mlir::imageflow::OrOp orOp,
                                       mlir::PatternRewriter &rewriter) const override {
-    if (orOp.getLhs() == orOp.getRhs()) {
+    if (llvm::isa<mlir::IntegerType>(orOp.getType()) && orOp.getLhs() == orOp.getRhs()) {
       rewriter.replaceOp(orOp, orOp.getLhs());
+      OptLogger::record("Pass 1: Domain Simplifications", "IdentityMathPattern",
+                        "Eliminated idempotent bitwise OR (x | x)", orOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -424,6 +472,8 @@ struct MulChainPattern : public mlir::OpRewritePattern<mlir::imageflow::MulOp> {
           loc, rewriter.getF32FloatAttr(combinedVal));
       rewriter.replaceOpWithNewOp<mlir::imageflow::MulOp>(
           op2, op2.getType(), op1.getLhs(), cCombined);
+      OptLogger::record("Pass 1: Domain Simplifications", "ConstantFoldMathPattern",
+                        "Folded chained multiplication constants", op2.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -449,6 +499,8 @@ struct AddChainPattern : public mlir::OpRewritePattern<mlir::imageflow::AddOp> {
           loc, rewriter.getF32FloatAttr(combinedVal));
       rewriter.replaceOpWithNewOp<mlir::imageflow::AddOp>(
           op2, op2.getType(), op1.getLhs(), cCombined);
+      OptLogger::record("Pass 1: Domain Simplifications", "ConstantFoldMathPattern",
+                        "Folded chained addition constants", op2.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -474,6 +526,8 @@ struct SubChainPattern : public mlir::OpRewritePattern<mlir::imageflow::SubOp> {
           loc, rewriter.getF32FloatAttr(combinedVal));
       rewriter.replaceOpWithNewOp<mlir::imageflow::SubOp>(
           op2, op2.getType(), op1.getLhs(), cCombined);
+      OptLogger::record("Pass 1: Domain Simplifications", "ConstantFoldMathPattern",
+                        "Folded chained subtraction constants", op2.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -499,6 +553,8 @@ struct DivChainPattern : public mlir::OpRewritePattern<mlir::imageflow::DivOp> {
           loc, rewriter.getF32FloatAttr(combinedVal));
       rewriter.replaceOpWithNewOp<mlir::imageflow::DivOp>(
           op2, op2.getType(), op1.getLhs(), cCombined);
+      OptLogger::record("Pass 1: Domain Simplifications", "ConstantFoldMathPattern",
+                        "Folded chained division constants", op2.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -530,7 +586,6 @@ void populateDomainSimplificationPatterns(mlir::RewritePatternSet &patterns) {
       DivOnePattern,
 
       // Bitwise identities
-      And255Pattern,
       OrZeroPattern,
       XorZeroPattern,
       AndSelfPattern,

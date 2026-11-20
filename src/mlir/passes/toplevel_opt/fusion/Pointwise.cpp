@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "OptLogger.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/IRMapping.h"
 
@@ -74,6 +75,8 @@ struct PointwisePairFusionPattern : public RewritePattern {
     rewriter.create<YieldOp>(loc, secondPixel);
 
     rewriter.replaceOp(op, fuseOp.getResult());
+    OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "PointwisePairFusionPattern",
+                      "Fused pointwise operations into a single loop (eliminated intermediate image buffer)", op->getLoc());
     return success();
   }
 };
@@ -134,6 +137,8 @@ struct PointwiseChainFusePattern : public RewritePattern {
 
     yieldOp->setOperand(0, newPixel);
     rewriter.replaceOp(op, fuseOp.getResult());
+    OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "PointwiseChainFusePattern",
+                      "Fused additional pointwise operation into existing loop", op->getLoc());
     return success();
   }
 };

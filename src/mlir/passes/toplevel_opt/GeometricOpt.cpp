@@ -1,4 +1,5 @@
 #include "Passes.h"
+#include "OptLogger.h"
 #include "mlir/Dialect/ImageFlowOps.h"
 #include "mlir/Dialect/ImageFlowDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -38,11 +39,20 @@ static std::optional<int64_t> getFilterRadius(mlir::Operation *op) {
     auto k = getConstantIntValue(medOp.getKernelSize());
     return k.has_value() ? std::optional<int64_t>(k.value() / 2) : std::nullopt;
   }
+  if (auto convOp = llvm::dyn_cast<mlir::imageflow::ConvolveOp>(op)) {
+    if (auto kOp = convOp.getKernel().getDefiningOp<mlir::imageflow::KernelConstantOp>()) {
+      int64_t rows = kOp.getRows();
+      int64_t cols = kOp.getCols();
+      if (rows == cols && (rows % 2 == 1)) {
+        return rows / 2;
+      }
+    }
+    return std::nullopt;
+  }
   if (llvm::isa<mlir::imageflow::SharpenOp,
                 mlir::imageflow::SobelOp,
                 mlir::imageflow::PrewittOp,
-                mlir::imageflow::LaplacianOp,
-                mlir::imageflow::ConvolveOp>(op)) {
+                mlir::imageflow::LaplacianOp>(op)) {
     return 1;
   }
   return std::nullopt;
@@ -95,14 +105,18 @@ struct CropBeforeFilterPattern : public mlir::OpRewritePattern<mlir::imageflow::
     int64_t origW = w.value();
     int64_t origH = h.value();
 
+    // Guard: Only allow when the expanded crop is fully within image bounds
+    if (origX < radius || origY < radius)
+      return mlir::failure();
+
     // expand crop coordinates by stencil radius
-    int64_t expX = std::max<int64_t>(0, origX - radius);
-    int64_t expY = std::max<int64_t>(0, origY - radius);
+    int64_t expX = origX - radius;
+    int64_t expY = origY - radius;
     int64_t expW = origW + 2 * radius;
     int64_t expH = origH + 2 * radius;
 
-    int64_t subX = origX - expX;
-    int64_t subY = origY - expY;
+    int64_t subX = radius;
+    int64_t subY = radius;
 
     auto loc = cropOp.getLoc();
     auto imgType = cropOp.getType();
@@ -120,6 +134,9 @@ struct CropBeforeFilterPattern : public mlir::OpRewritePattern<mlir::imageflow::
     mlir::IRMapping mapping;
     mapping.map(producer->getOperand(0), expandedCrop.getResult());
     mlir::Operation *newFilter = rewriter.clone(*producer, mapping);
+    if (newFilter->hasAttr("boundary")) {
+      newFilter->setAttr("boundary", rewriter.getStringAttr("edge"));
+    }
 
     // Subcrop the filtered region to restore original crop dimensions
     auto cSubX = rewriter.create<mlir::arith::ConstantIntOp>(loc, subX, 32);
@@ -128,6 +145,8 @@ struct CropBeforeFilterPattern : public mlir::OpRewritePattern<mlir::imageflow::
         loc, imgType, newFilter->getResult(0), cSubX, cSubY, cropOp.getWidth(), cropOp.getHeight());
 
     rewriter.replaceOp(cropOp, subCrop.getResult());
+    OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "CropBeforeFilterPattern",
+                      "Pushed crop before spatial filter to shrink computation domain", cropOp.getLoc());
     return mlir::success();
   }
 };
@@ -165,6 +184,8 @@ struct CropBeforePointwisePattern : public mlir::OpRewritePattern<mlir::imageflo
 
     mlir::Operation *newPointwise = rewriter.clone(*producer, mapping);
     rewriter.replaceOp(cropOp, newPointwise->getResult(0));
+    OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "CropBeforePointwisePattern",
+                      "Pushed crop before pointwise operation", cropOp.getLoc());
     return mlir::success();
   }
 };
@@ -205,23 +226,8 @@ struct ConsecutiveCropPattern : public mlir::OpRewritePattern<mlir::imageflow::C
 
     rewriter.replaceOpWithNewOp<mlir::imageflow::CropOp>(
         cropOp, cropOp.getType(), innerCrop.getInput(), cX, cY, cW, cH);
-    return mlir::success();
-  }
-};
-
-// Fold consecutive resizes into final target dimension
-struct ConsecutiveResizePattern : public mlir::OpRewritePattern<mlir::imageflow::ResizeOp> {
-  using OpRewritePattern::OpRewritePattern;
-
-  mlir::LogicalResult matchAndRewrite(mlir::imageflow::ResizeOp resizeOp,
-                                      mlir::PatternRewriter &rewriter) const override {
-    auto innerResize = resizeOp.getInput().getDefiningOp<mlir::imageflow::ResizeOp>();
-    if (!innerResize || !innerResize->hasOneUse())
-      return mlir::failure();
-
-    rewriter.replaceOpWithNewOp<mlir::imageflow::ResizeOp>(
-        resizeOp, resizeOp.getType(), innerResize.getInput(),
-        resizeOp.getWidth(), resizeOp.getHeight());
+    OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "ConsecutiveCropPattern",
+                      "Merged consecutive crops into single bounding box", cropOp.getLoc());
     return mlir::success();
   }
 };
@@ -244,6 +250,8 @@ struct RotateCombinePattern : public mlir::OpRewritePattern<mlir::imageflow::Rot
     int64_t sumAngle = ((a1.value() + a2.value()) % 360 + 360) % 360;
     if (sumAngle == 0) {
       rewriter.replaceOp(rotOp, innerRot.getInput());
+      OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "RotateCombinePattern",
+                        "Eliminated complementary rotations ((a1 + a2) % 360 == 0)", rotOp.getLoc());
       return mlir::success();
     }
 
@@ -251,6 +259,8 @@ struct RotateCombinePattern : public mlir::OpRewritePattern<mlir::imageflow::Rot
     auto cAngle = rewriter.create<mlir::arith::ConstantIntOp>(loc, sumAngle, 32);
     rewriter.replaceOpWithNewOp<mlir::imageflow::RotateOp>(
         rotOp, rotOp.getType(), innerRot.getInput(), cAngle);
+    OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "RotateCombinePattern",
+                      "Folded consecutive rotations into single rotation", rotOp.getLoc());
     return mlir::success();
   }
 };
@@ -275,6 +285,8 @@ struct FlipOrthogonalComposePattern : public mlir::OpRewritePattern<mlir::imagef
       auto c180 = rewriter.create<mlir::arith::ConstantIntOp>(loc, 180, 32);
       rewriter.replaceOpWithNewOp<mlir::imageflow::RotateOp>(
           flipOp, flipOp.getType(), innerFlip.getInput(), c180);
+      OptLogger::record("Pass 2: Geometric & Coordinate Optimizations", "FlipOrthogonalComposePattern",
+                        "Combined orthogonal flips into 180-degree rotation", flipOp.getLoc());
       return mlir::success();
     }
     return mlir::failure();
@@ -290,7 +302,6 @@ void populateGeometricOptimizationPatterns(mlir::RewritePatternSet &patterns) {
 
       // Bounding box and interpolation compositions
       ConsecutiveCropPattern,
-      ConsecutiveResizePattern,
 
       // Rotation and flip compositions
       RotateCombinePattern,

@@ -33,6 +33,4 @@ void populateStencilCascadeFusionPatterns(RewritePatternSet &patterns);
 
 }
 
-void populateGeometricLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
-
 #endif

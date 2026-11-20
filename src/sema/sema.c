@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 // Forward declarations
 static void pass1_collect_declarations(AstNode *program, SemaContext *ctx);

@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "OptLogger.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/PatternMatch.h"
 #include "llvm/Support/Casting.h"
@@ -61,7 +62,14 @@ std::optional<int64_t> getStencilKernelSize(Operation *op) {
   if (auto blur = dyn_cast<BlurOp>(op)) return getConstantIntValue(blur.getKernelSize());
   if (auto gblur = dyn_cast<GaussianBlurOp>(op)) return getConstantIntValue(gblur.getKernelSize());
   if (auto med = dyn_cast<MedianFilterOp>(op)) return getConstantIntValue(med.getKernelSize());
-  if (isa<SobelOp, PrewittOp, SharpenOp, LaplacianOp, ConvolveOp>(op)) return 3;
+  if (isa<SobelOp, PrewittOp, SharpenOp, LaplacianOp>(op)) return 3;
+  if (auto conv = dyn_cast<ConvolveOp>(op)) {
+    if (auto kConst = conv.getKernel().getDefiningOp<KernelConstantOp>()) {
+      int64_t r = kConst.getRows();
+      int64_t c = kConst.getCols();
+      return std::max(r, c);
+    }
+  }
   return std::nullopt;
 }
 
@@ -128,6 +136,28 @@ struct FuseMergePattern : public OpRewritePattern<FuseOp> {
       Block &consumerBody = consumerFuse.getBody().front();
       Value consumerArg = consumerBody.getArgument(idx);
 
+      // Do not merge if both contain a stencil, or if consumer has stencil that consumes consumerArg
+      bool producerHasStencil = false;
+      for (Operation &op : producerBody) {
+        if (isStencilOp(&op)) { producerHasStencil = true; break; }
+      }
+      bool consumerHasStencil = false;
+      for (Operation &op : consumerBody) {
+        if (isStencilOp(&op)) { consumerHasStencil = true; break; }
+      }
+      if (producerHasStencil && consumerHasStencil)
+        continue;
+
+      bool stencilUsesArg = false;
+      for (Operation &op : consumerBody) {
+        if (isStencilOp(&op) && llvm::is_contained(op.getOperands(), consumerArg)) {
+          stencilUsesArg = true;
+          break;
+        }
+      }
+      if (stencilUsesArg)
+        continue;
+
       // Save uses of the consumer argument before inlining
       llvm::SmallVector<OpOperand *> oldUses;
       for (OpOperand &use : consumerArg.getUses()) {
@@ -152,6 +182,8 @@ struct FuseMergePattern : public OpRewritePattern<FuseOp> {
 
       // Point the consumer input to the producer's original input image
       consumerFuse->setOperand(idx, producerFuse.getInputs()[0]);
+      OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "FuseMergePattern",
+                        "Merged adjacent fused blocks into single kernel", consumerFuse.getLoc());
       return success();
     }
     return failure();
@@ -176,6 +208,8 @@ struct DeduplicateFuseInputsPattern : public OpRewritePattern<FuseOp> {
             body.eraseArgument(j);
             fuseOp->eraseOperand(j);
           });
+          OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "DeduplicateFuseInputsPattern",
+                            "Deduplicated redundant image inputs in fused kernel", fuseOp.getLoc());
           return success();
         }
       }
