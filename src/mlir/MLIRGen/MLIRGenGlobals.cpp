@@ -1,11 +1,5 @@
 #include "MLIRGen.h"
 #include "mlir/IR/Diagnostics.h"
-#include "mlir/Dialect/Arith/IR/Arith.h"
-#include "mlir/Dialect/Func/IR/FuncOps.h"
-#include "mlir/Dialect/MemRef/IR/MemRef.h"
-#include "mlir/Dialect/SCF/IR/SCF.h"
-#include "mlir/Dialect/ImageFlowOps.h"
-#include "llvm/ADT/SmallVector.h"
 
 namespace mlir::imageflow {
 
@@ -30,13 +24,7 @@ void MLIRGenImpl::bindGlobalVariables(mlir::Location loc, int64_t maxLine) {
       declareVariable(g.name, g.kind, slot, g.type);
     }
     else if (g.kind == VarKind::SSAVariable) {
-
-      if (g.elemType && llvm::isa<mlir::imageflow::ImageType, mlir::imageflow::KernelType>(g.elemType)) {
-        std::string getterName = "__get_global_" + g.name;
-        auto callOp = builder.create<mlir::func::CallOp>(loc, getterName, mlir::TypeRange{g.elemType});
-        declareVariable(g.name, VarKind::SSAVariable, callOp.getResult(0), g.elemType);
-      } 
-      else if (isStringMemRef(g.type)) {
+      if (isStringMemRef(g.type)) {
         auto slot = builder.create<mlir::memref::GetGlobalOp>(loc, g.type, g.name);
         auto dynTy = mlir::MemRefType::get({mlir::ShapedType::kDynamic}, builder.getI8Type());
         auto cast = builder.create<mlir::memref::CastOp>(loc, dynTy, slot);
@@ -133,7 +121,7 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
     AstNode *initExpr = varNode->as.var_decl.init_expr;
     AstNode *typeNode = varNode->as.var_decl.type;
 
-    if (is_int(typeNode) || is_float(typeNode) || is_bool(typeNode) || is_pixel(typeNode)) {
+    if (is_int(typeNode) || is_float(typeNode) || is_bool(typeNode) || is_pixel(typeNode) || is_image(typeNode) || is_kernel(typeNode)) {
       auto *varInfo = lookupVariable(varName);
       mlir::Type targetElemTy = convertType(typeNode);
       mlir::Value initVal = nullptr;
@@ -142,7 +130,7 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
         if (!initVal) return mlir::failure();
         initVal = castType(varLoc, initVal, targetElemTy);
       } 
-      else if (!is_pixel(typeNode)) {
+      else if (!is_pixel(typeNode) && !is_image(typeNode) && !is_kernel(typeNode)) {
         if (is_float(typeNode))
           initVal = builder.create<mlir::arith::ConstantOp>(varLoc, builder.getF32FloatAttr(0.0f));
         else if (is_int(typeNode))
@@ -163,15 +151,15 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
       }
     } 
     else if (is_string(typeNode)) {
-      int64_t strLen = 1;
       const char *s = "";
       if (initExpr && initExpr->kind == AST_LITERAL_STRING && initExpr->as.literal_string.value) {
         s = initExpr->as.literal_string.value;
-        strLen = (int64_t)(strlen(s) + 1);
       }
-      auto strMemTy = mlir::MemRefType::get({strLen}, builder.getI8Type());
+      auto *globalInfo = findGlobalVar(varName);
+      mlir::MemRefType strMemTy = globalInfo ? globalInfo->type : mlir::MemRefType::get({4096}, builder.getI8Type());
+      int64_t maxLen = strMemTy.getDimSize(0);
       auto strSlot = builder.create<mlir::memref::GetGlobalOp>(varLoc, strMemTy, varName);
-      storeStringBytes(varLoc, strSlot, s, strLen);
+      storeStringBytes(varLoc, strSlot, s, maxLen);
     }
   }
 

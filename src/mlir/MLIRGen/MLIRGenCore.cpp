@@ -6,7 +6,7 @@ namespace mlir::imageflow {
 static bool hasBreakOrContinue(AstNode *node) {
   if (!node)
     return false;
-  if (node->kind == AST_BREAK || node->kind == AST_CONTINUE)
+  if (node->kind == AST_BREAK || node->kind == AST_CONTINUE || node->kind == AST_RETURN)
     return true;
   if (node->kind == AST_WHILE || node->kind == AST_FOR)
     return false;
@@ -49,12 +49,12 @@ static bool blockAlwaysReturns(AstNode *node) {
 }
 
 static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Location loc, AssignOp op,
-    mlir::Value oldVal, mlir::Value newVal, mlir::Type targetElemTy, MLIRGenImpl &gen) {
+    mlir::Value oldVal, mlir::Value newVal, mlir::Type targetElemTy, MLIRGenImpl &gen, int64_t line) {
 
   mlir::Value combinedVal;
 
   if (op == ASSIGN_MOD) {
-    combinedVal = builder.create<mlir::arith::RemSIOp>(loc, oldVal, newVal);
+    combinedVal = gen.emitCheckedIntArith(loc, BINOP_MOD, oldVal, newVal, line);
   } else if (op == ASSIGN_AND) {
     combinedVal = builder.create<mlir::arith::AndIOp>(loc, oldVal, newVal);
   } else if (op == ASSIGN_OR) {
@@ -73,19 +73,19 @@ static mlir::Value emitCompoundScalarOp( mlir::OpBuilder &builder, mlir::Locatio
     switch (op) {
     case ASSIGN_ADD:
       combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, oldVal, newVal))
-                         : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, oldVal, newVal));
+                         : gen.emitCheckedIntArith(loc, BINOP_ADD, oldVal, newVal, line);
       break;
     case ASSIGN_SUB:
       combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, oldVal, newVal))
-                         : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, oldVal, newVal));
+                         : gen.emitCheckedIntArith(loc, BINOP_SUB, oldVal, newVal, line);
       break;
     case ASSIGN_MUL:
       combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::MulFOp>(loc, oldVal, newVal))
-                         : mlir::Value(builder.create<mlir::arith::MulIOp>(loc, oldVal, newVal));
+                         : gen.emitCheckedIntArith(loc, BINOP_MUL, oldVal, newVal, line);
       break;
     case ASSIGN_DIV:
       combinedVal = isFp ? mlir::Value(builder.create<mlir::arith::DivFOp>(loc, oldVal, newVal))
-                         : mlir::Value(builder.create<mlir::arith::DivSIOp>(loc, oldVal, newVal));
+                         : gen.emitCheckedIntArith(loc, BINOP_DIV, oldVal, newVal, line);
       break;
     default:
       combinedVal = newVal;
@@ -144,14 +144,16 @@ static mlir::Value emitDomainIncDec(mlir::OpBuilder &builder, mlir::Location loc
 }
 
 static mlir::Value emitScalarIncDec(mlir::OpBuilder &builder, mlir::Location loc,
-                                    mlir::Value oldVal, bool isInc) {
+                                    mlir::Value oldVal, bool isInc, MLIRGenImpl &gen, int64_t line) {
   mlir::Type ty = oldVal.getType();
-  mlir::Value c1 = builder.create<mlir::arith::ConstantOp>(loc, builder.getOneAttr(ty));
-  if (isInc)
-    return ty.isF32() ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, oldVal, c1))
-                      : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, oldVal, c1));
-  return ty.isF32() ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, oldVal, c1))
-                    : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, oldVal, c1));
+  if (ty.isF32()) {
+    mlir::Value c1 = builder.create<mlir::arith::ConstantOp>(loc, builder.getOneAttr(ty));
+    if (isInc)
+      return builder.create<mlir::arith::AddFOp>(loc, oldVal, c1);
+    return builder.create<mlir::arith::SubFOp>(loc, oldVal, c1);
+  }
+  mlir::Value c1 = builder.create<mlir::arith::ConstantIntOp>(loc, 1, 32);
+  return gen.emitCheckedIntArith(loc, isInc ? BINOP_ADD : BINOP_SUB, oldVal, c1, line);
 }
 
 
@@ -169,6 +171,168 @@ mlir::Location MLIRGenImpl::getLoc(SourceLoc loc) {
 void MLIRGenImpl::emitError(SourceLoc loc, const llvm::Twine &message) {
   errorCount++;
   mlir::emitError(getLoc(loc), message);
+}
+
+void MLIRGenImpl::ensureStackGuardDeclarations(mlir::Location loc) {
+  if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_enter_frame")) {
+    mlir::OpBuilder::InsertionGuard g(builder);
+    builder.setInsertionPointToStart(theModule.getBody());
+    auto idxTy = builder.getIndexType();
+    auto fnType = builder.getFunctionType({idxTy}, {});
+    auto enterFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_enter_frame", fnType);
+    enterFn.setPrivate();
+  }
+  if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_exit_frame")) {
+    mlir::OpBuilder::InsertionGuard g(builder);
+    builder.setInsertionPointToStart(theModule.getBody());
+    auto fnType = builder.getFunctionType({}, {});
+    auto exitFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_exit_frame", fnType);
+    exitFn.setPrivate();
+  }
+}
+
+void MLIRGenImpl::emitArrayBoundsCheck(mlir::Location loc, mlir::Value memrefVal,
+                                       mlir::ValueRange indices,
+                                       int64_t line) {
+  auto memTy = llvm::dyn_cast<mlir::MemRefType>(memrefVal.getType());
+  if (!memTy)
+    return;
+
+  if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_panic_bounds")) {
+    mlir::OpBuilder::InsertionGuard g(builder);
+    builder.setInsertionPointToStart(theModule.getBody());
+    auto idxTy = builder.getIndexType();
+    auto fnType = builder.getFunctionType({idxTy, idxTy, idxTy}, {});
+    auto checkFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_panic_bounds", fnType);
+    checkFn.setPrivate();
+  }
+
+  auto shape = memTy.getShape();
+  mlir::Value c0 = builder.create<mlir::arith::ConstantIndexOp>(loc, 0);
+  mlir::Value cLine = builder.create<mlir::arith::ConstantIndexOp>(loc, line);
+
+  for (size_t d = 0; d < indices.size() && d < shape.size(); ++d) {
+    int64_t dimSize = shape[d];
+    mlir::Value boundVal;
+    if (dimSize != mlir::ShapedType::kDynamic) {
+      boundVal = builder.create<mlir::arith::ConstantIndexOp>(loc, dimSize);
+    } else {
+      boundVal = builder.create<mlir::memref::DimOp>(loc, memrefVal, d);
+    }
+
+    mlir::Value idx = indices[d];
+    mlir::Value under = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::slt, idx, c0);
+    mlir::Value over  = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sge, idx, boundVal);
+    mlir::Value oob   = builder.create<mlir::arith::OrIOp>(loc, under, over);
+
+    builder.create<mlir::scf::IfOp>(loc, oob, [&](mlir::OpBuilder &thenB, mlir::Location thenLoc) {
+      thenB.create<mlir::func::CallOp>(thenLoc, "imageflow_runtime_panic_bounds", mlir::TypeRange{},
+                                       mlir::ValueRange{idx, boundVal, cLine});
+      thenB.create<mlir::scf::YieldOp>(thenLoc);
+    });
+  }
+}
+
+void MLIRGenImpl::emitPixelBoundsCheck(mlir::Location loc, mlir::Value channelIdx, int64_t line) {
+  if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_panic_bounds")) {
+    mlir::OpBuilder::InsertionGuard g(builder);
+    builder.setInsertionPointToStart(theModule.getBody());
+    auto idxTy = builder.getIndexType();
+    auto fnType = builder.getFunctionType({idxTy, idxTy, idxTy}, {});
+    auto checkFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_panic_bounds", fnType);
+    checkFn.setPrivate();
+  }
+
+  mlir::Value c0 = builder.create<mlir::arith::ConstantIndexOp>(loc, 0);
+  mlir::Value boundVal = builder.create<mlir::arith::ConstantIndexOp>(loc, 3);
+  mlir::Value cLine = builder.create<mlir::arith::ConstantIndexOp>(loc, line);
+
+  mlir::Value under = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::slt, channelIdx, c0);
+  mlir::Value over  = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::sge, channelIdx, boundVal);
+  mlir::Value oob   = builder.create<mlir::arith::OrIOp>(loc, under, over);
+
+  builder.create<mlir::scf::IfOp>(loc, oob, [&](mlir::OpBuilder &thenB, mlir::Location thenLoc) {
+    thenB.create<mlir::func::CallOp>(thenLoc, "imageflow_runtime_panic_bounds", mlir::TypeRange{},
+                                     mlir::ValueRange{channelIdx, boundVal, cLine});
+    thenB.create<mlir::scf::YieldOp>(thenLoc);
+  });
+}
+
+mlir::Value MLIRGenImpl::emitCheckedIntArith(mlir::Location loc, BinaryOp op,
+                                             mlir::Value lhs, mlir::Value rhs, int64_t line) {
+  mlir::Value cLine = builder.create<mlir::arith::ConstantIndexOp>(loc, line);
+
+  if (op == BINOP_DIV || op == BINOP_MOD) {
+    if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_panic_div_by_zero")) {
+      mlir::OpBuilder::InsertionGuard g(builder);
+      builder.setInsertionPointToStart(theModule.getBody());
+      auto idxTy = builder.getIndexType();
+      auto fnType = builder.getFunctionType({idxTy}, {});
+      auto divFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_panic_div_by_zero", fnType);
+      divFn.setPrivate();
+    }
+    mlir::Value c0 = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 32);
+    mlir::Value isZero = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, rhs, c0);
+    builder.create<mlir::scf::IfOp>(loc, isZero, [&](mlir::OpBuilder &thenB, mlir::Location thenLoc) {
+      thenB.create<mlir::func::CallOp>(thenLoc, "imageflow_runtime_panic_div_by_zero", mlir::TypeRange{}, cLine);
+      thenB.create<mlir::scf::YieldOp>(thenLoc);
+    });
+
+    if (op == BINOP_DIV) {
+      if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_panic_overflow")) {
+        mlir::OpBuilder::InsertionGuard g(builder);
+        builder.setInsertionPointToStart(theModule.getBody());
+        auto idxTy = builder.getIndexType();
+        auto fnType = builder.getFunctionType({idxTy}, {});
+        auto ovfFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_panic_overflow", fnType);
+        ovfFn.setPrivate();
+      }
+      mlir::Value cMin = builder.create<mlir::arith::ConstantIntOp>(loc, -2147483648LL, 32);
+      mlir::Value cNeg1 = builder.create<mlir::arith::ConstantIntOp>(loc, -1, 32);
+      mlir::Value isMin = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, lhs, cMin);
+      mlir::Value isNeg1 = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, rhs, cNeg1);
+      mlir::Value divOvf = builder.create<mlir::arith::AndIOp>(loc, isMin, isNeg1);
+      builder.create<mlir::scf::IfOp>(loc, divOvf, [&](mlir::OpBuilder &thenB, mlir::Location thenLoc) {
+        thenB.create<mlir::func::CallOp>(thenLoc, "imageflow_runtime_panic_overflow", mlir::TypeRange{}, cLine);
+        thenB.create<mlir::scf::YieldOp>(thenLoc);
+      });
+      return builder.create<mlir::arith::DivSIOp>(loc, lhs, rhs);
+    }
+    return builder.create<mlir::arith::RemSIOp>(loc, lhs, rhs);
+  }
+
+  if (op == BINOP_ADD || op == BINOP_SUB || op == BINOP_MUL) {
+    if (!theModule.lookupSymbol<mlir::func::FuncOp>("imageflow_runtime_panic_overflow")) {
+      mlir::OpBuilder::InsertionGuard g(builder);
+      builder.setInsertionPointToStart(theModule.getBody());
+      auto idxTy = builder.getIndexType();
+      auto fnType = builder.getFunctionType({idxTy}, {});
+      auto ovfFn = builder.create<mlir::func::FuncOp>(loc, "imageflow_runtime_panic_overflow", fnType);
+      ovfFn.setPrivate();
+    }
+    auto i64Ty = builder.getI64Type();
+    auto i32Ty = builder.getI32Type();
+    mlir::Value lhs64 = builder.create<mlir::arith::ExtSIOp>(loc, i64Ty, lhs);
+    mlir::Value rhs64 = builder.create<mlir::arith::ExtSIOp>(loc, i64Ty, rhs);
+    mlir::Value res64;
+    if (op == BINOP_ADD)
+      res64 = builder.create<mlir::arith::AddIOp>(loc, lhs64, rhs64);
+    else if (op == BINOP_SUB)
+      res64 = builder.create<mlir::arith::SubIOp>(loc, lhs64, rhs64);
+    else
+      res64 = builder.create<mlir::arith::MulIOp>(loc, lhs64, rhs64);
+
+    mlir::Value res32 = builder.create<mlir::arith::TruncIOp>(loc, i32Ty, res64);
+    mlir::Value resExt = builder.create<mlir::arith::ExtSIOp>(loc, i64Ty, res32);
+    mlir::Value overflow = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::ne, res64, resExt);
+    builder.create<mlir::scf::IfOp>(loc, overflow, [&](mlir::OpBuilder &thenB, mlir::Location thenLoc) {
+      thenB.create<mlir::func::CallOp>(thenLoc, "imageflow_runtime_panic_overflow", mlir::TypeRange{}, cLine);
+      thenB.create<mlir::scf::YieldOp>(thenLoc);
+    });
+    return res32;
+  }
+
+  return nullptr;
 }
 
 mlir::Value MLIRGenImpl::createAlloca(mlir::Location loc, mlir::Type elemType) {
@@ -371,14 +535,18 @@ mlir::OwningOpRef<mlir::ModuleOp> MLIRGenImpl::generateModule(AstNode *program) 
     AstNode *typeNode = varNode->as.var_decl.type;
 
     if (is_image(typeNode) || is_kernel(typeNode)) {
-      if (mlir::failed(generateImageGlobalGetter(varNode)))
-        return nullptr;
-      globalVariables.push_back({varName, mlir::MemRefType(), VarKind::SSAVariable, varNode, convertType(typeNode)});
+      mlir::Type varType = convertType(typeNode);
+      auto memTy = mlir::MemRefType::get({1}, varType);
+      builder.create<mlir::memref::GlobalOp>(
+          loc, varName, builder.getStringAttr("private"),
+          memTy, builder.getUnitAttr(), false, nullptr);
+      globalVariables.push_back({varName, memTy, VarKind::ScalarSlot, varNode, varType});
     } else if (is_string(typeNode)) {
-      int64_t strLen = 1;
+      int64_t strLen = 4096;
       if (varNode->as.var_decl.init_expr && varNode->as.var_decl.init_expr->kind == AST_LITERAL_STRING &&
           varNode->as.var_decl.init_expr->as.literal_string.value) {
-        strLen = (int64_t)(strlen(varNode->as.var_decl.init_expr->as.literal_string.value) + 1);
+        int64_t litLen = (int64_t)(strlen(varNode->as.var_decl.init_expr->as.literal_string.value) + 1);
+        if (litLen > strLen) strLen = litLen;
       }
       auto strMemTy = mlir::MemRefType::get({strLen}, builder.getI8Type());
       builder.create<mlir::memref::GlobalOp>(
@@ -386,16 +554,21 @@ mlir::OwningOpRef<mlir::ModuleOp> MLIRGenImpl::generateModule(AstNode *program) 
           strMemTy, builder.getUnitAttr(), false, nullptr);
       globalVariables.push_back({varName, strMemTy, VarKind::SSAVariable, varNode, strMemTy});
     } else if (is_array(typeNode)) {
-      mlir::Type elemType = convertType(typeNode->as.type.element_type);
       llvm::SmallVector<int64_t, 4> shape;
       AstNode *curr = typeNode;
+      AstNode *initCurr = varNode->as.var_decl.init_expr;
       while (curr && is_array(curr)) {
         int64_t sz = curr->as.type.array_size;
-        if (sz <= 0 && varNode->as.var_decl.init_expr && varNode->as.var_decl.init_expr->kind == AST_ARRAY)
-          sz = varNode->as.var_decl.init_expr->as.array.size;
+        if (sz <= 0 && initCurr && initCurr->kind == AST_ARRAY)
+          sz = initCurr->as.array.size;
         shape.push_back(sz > 0 ? sz : 1);
         curr = curr->as.type.element_type;
+        if (initCurr && initCurr->kind == AST_ARRAY && initCurr->as.array.elements)
+          initCurr = initCurr->as.array.elements->node;
+        else
+          initCurr = nullptr;
       }
+      mlir::Type elemType = convertType(curr);
       auto arrMemTy = mlir::MemRefType::get(shape, elemType);
       builder.create<mlir::memref::GlobalOp>(
           loc, varName, builder.getStringAttr("private"),
@@ -492,6 +665,13 @@ mlir::LogicalResult MLIRGenImpl::generateFunction(AstNode *fnNode) {
 
     currentFuncOp = funcOp;
     enterScope();
+
+    mlir::Type fnRetTy = (funcOp.getFunctionType().getNumResults() > 0)
+                             ? funcOp.getFunctionType().getResult(0) : nullptr;
+    funcReturnSlot = fnRetTy ? createAlloca(loc, fnRetTy) : nullptr;
+    funcReturnFlag = createAlloca(loc, builder.getI1Type());
+    mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+    storeScalar(loc, cFalse, funcReturnFlag);
 
     if (theModule.lookupSymbol<mlir::func::FuncOp>("__init_globals")) {
       builder.create<mlir::func::CallOp>(loc, "__init_globals", mlir::TypeRange{});
@@ -627,6 +807,13 @@ void MLIRGenImpl::collectAssignedVariables(
     if (target) {
       if (target->kind == AST_LVALUE_ID && target->as.lvalue_id.name) {
         markAssigned(target->as.lvalue_id.name);
+      } else if (target->kind == AST_INDEX) {
+        llvm::SmallVector<AstNode *, 4> idxNodes;
+        AstNode *base = collectIndices(target, idxNodes);
+        if (base && base->kind == AST_LVALUE_ID && base->as.lvalue_id.name) {
+          markAssigned(base->as.lvalue_id.name);
+        }
+        collectAssignedVariables(target, localScopeStack, assignedOuterVars);
       } else {
         collectAssignedVariables(target, localScopeStack, assignedOuterVars);
       }
@@ -907,15 +1094,9 @@ AstNode *MLIRGenImpl::collectIndices(AstNode *expr, llvm::SmallVectorImpl<AstNod
 bool MLIRGenImpl::resolveIndexTarget(AstNode *expr, IndexTarget &target) {
   llvm::SmallVector<AstNode *, 4> idxNodes;
   AstNode *base = collectIndices(expr, idxNodes);
-  if (!base || base->kind != AST_LVALUE_ID) {
-    emitError(expr->loc, "Invalid indexing base.");
-    return false;
-  }
+  assert(base && base->kind == AST_LVALUE_ID && "Invalid indexing base.");
   VariableInfo *var = lookupVariable(base->as.lvalue_id.name);
-  if (!var) {
-    emitError(expr->loc, "Indexing on undefined variable: " + llvm::Twine(base->as.lvalue_id.name));
-    return false;
-  }
+  assert(var && "Undefined variable in indexing.");
   target.var = var;
   target.slot = var->value;
   auto loc = getLoc(expr->loc);
@@ -926,6 +1107,214 @@ bool MLIRGenImpl::resolveIndexTarget(AstNode *expr, IndexTarget &target) {
     target.indices.push_back(builder.create<mlir::arith::IndexCastOp>(loc, builder.getIndexType(), iv));
   }
   return true;
+}
+
+mlir::Value MLIRGenImpl::loadIndexTarget(mlir::Location loc, const IndexTarget &it, int64_t line) {
+  auto &idx = it.indices;
+  mlir::Type f32Ty = builder.getF32Type();
+
+  // Local SSA Pixel: p[k]
+  if (llvm::isa<mlir::imageflow::PixelType>(it.slot.getType())) {
+    assert(idx.size() == 1 && "Pixel indexing must have exactly 1 index");
+    emitPixelBoundsCheck(loc, idx[0], line);
+    return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, it.slot, idx[0]);
+  }
+
+  // Local SSA Image: img[r][c] or img[r][c][ch]
+  if (llvm::isa<mlir::imageflow::ImageType>(it.slot.getType())) {
+    if (idx.size() == 2) {
+      return builder.create<mlir::imageflow::ReadPixelOp>(
+          loc, builder.getType<mlir::imageflow::PixelType>(), it.slot, idx[0], idx[1]);
+    }
+    assert(idx.size() == 3 && "Image indexing requires 2 or 3 indices");
+    auto px = builder.create<mlir::imageflow::ReadPixelOp>(
+        loc, builder.getType<mlir::imageflow::PixelType>(), it.slot, idx[0], idx[1]);
+    emitPixelBoundsCheck(loc, idx[2], line);
+    return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, px, idx[2]);
+  }
+
+  // ScalarSlot or ArraySlot (MemRefType)
+  if (auto memTy = llvm::dyn_cast<mlir::MemRefType>(it.slot.getType())) {
+    mlir::Type elemTy = memTy.getElementType();
+
+    // Global/Slot Scalar: Pixel or Image
+    if (it.var && it.var->kind == VarKind::ScalarSlot) {
+      mlir::Value c0 = builder.create<mlir::arith::ConstantIndexOp>(loc, 0);
+      mlir::Value loaded = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{c0});
+      if (llvm::isa<mlir::imageflow::PixelType>(elemTy)) {
+        assert(idx.size() == 1);
+        emitPixelBoundsCheck(loc, idx[0], line);
+        return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, loaded, idx[0]);
+      }
+      if (llvm::isa<mlir::imageflow::ImageType>(elemTy)) {
+        if (idx.size() == 2) {
+          return builder.create<mlir::imageflow::ReadPixelOp>(
+              loc, builder.getType<mlir::imageflow::PixelType>(), loaded, idx[0], idx[1]);
+        }
+        assert(idx.size() == 3);
+        auto px = builder.create<mlir::imageflow::ReadPixelOp>(
+            loc, builder.getType<mlir::imageflow::PixelType>(), loaded, idx[0], idx[1]);
+        emitPixelBoundsCheck(loc, idx[2], line);
+        return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, px, idx[2]);
+      }
+    }
+
+    // Array<Pixel>
+    if (llvm::isa<mlir::imageflow::PixelType>(elemTy)) {
+      emitArrayBoundsCheck(loc, it.slot, {idx[0]}, line);
+      mlir::Value px = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{idx[0]});
+      if (idx.size() == 1) return px;
+      assert(idx.size() == 2);
+      emitPixelBoundsCheck(loc, idx[1], line);
+      return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, px, idx[1]);
+    }
+
+    // Array<Image>
+    if (llvm::isa<mlir::imageflow::ImageType>(elemTy)) {
+      emitArrayBoundsCheck(loc, it.slot, {idx[0]}, line);
+      mlir::Value img = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{idx[0]});
+      if (idx.size() == 1) return img;
+      if (idx.size() == 3) {
+        return builder.create<mlir::imageflow::ReadPixelOp>(
+            loc, builder.getType<mlir::imageflow::PixelType>(), img, idx[1], idx[2]);
+      }
+      assert(idx.size() == 4);
+      auto px = builder.create<mlir::imageflow::ReadPixelOp>(
+          loc, builder.getType<mlir::imageflow::PixelType>(), img, idx[1], idx[2]);
+      emitPixelBoundsCheck(loc, idx[3], line);
+      return builder.create<mlir::imageflow::PixelExtractOp>(loc, f32Ty, px, idx[3]);
+    }
+
+    // Array<Scalar>
+    emitArrayBoundsCheck(loc, it.slot, idx, line);
+    return builder.create<mlir::memref::LoadOp>(loc, it.slot, idx);
+  }
+
+  llvm_unreachable("Unsupported index target in loadIndexTarget");
+  return nullptr;
+}
+
+mlir::LogicalResult MLIRGenImpl::storeIndexTarget(
+    mlir::Location loc, const IndexTarget &it, mlir::Value newVal, int64_t line) {
+  auto &idx = it.indices;
+  mlir::Type f32Ty = builder.getF32Type();
+
+  // Local SSA Pixel: p[k] = val
+  if (llvm::isa<mlir::imageflow::PixelType>(it.slot.getType())) {
+    assert(idx.size() == 1 && "Pixel indexing must have exactly 1 index");
+    emitPixelBoundsCheck(loc, idx[0], line);
+    mlir::Value f32Val = castType(loc, newVal, f32Ty);
+    mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+        loc, it.slot.getType(), it.slot, f32Val, idx[0]);
+    if (it.var) {
+      it.var->value = updated;
+    }
+    return mlir::success();
+  }
+
+  // Local SSA Image: img[r][c] = val or img[r][c][ch] = val
+  if (llvm::isa<mlir::imageflow::ImageType>(it.slot.getType())) {
+    if (idx.size() == 2) {
+      builder.create<mlir::imageflow::WritePixelOp>(loc, it.slot, idx[0], idx[1], newVal);
+      return mlir::success();
+    }
+    assert(idx.size() == 3);
+    emitPixelBoundsCheck(loc, idx[2], line);
+    mlir::Value f32Val = castType(loc, newVal, f32Ty);
+    mlir::Value oldPx = builder.create<mlir::imageflow::ReadPixelOp>(
+        loc, builder.getType<mlir::imageflow::PixelType>(), it.slot, idx[0], idx[1]);
+    mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+        loc, oldPx.getType(), oldPx, f32Val, idx[2]);
+    builder.create<mlir::imageflow::WritePixelOp>(loc, it.slot, idx[0], idx[1], updated);
+    return mlir::success();
+  }
+
+  // ScalarSlot or ArraySlot (MemRefType)
+  if (auto memTy = llvm::dyn_cast<mlir::MemRefType>(it.slot.getType())) {
+    mlir::Type elemTy = memTy.getElementType();
+
+    // Global/Slot Scalar: Pixel or Image
+    if (it.var && it.var->kind == VarKind::ScalarSlot) {
+      mlir::Value c0 = builder.create<mlir::arith::ConstantIndexOp>(loc, 0);
+      if (llvm::isa<mlir::imageflow::PixelType>(elemTy)) {
+        assert(idx.size() == 1);
+        emitPixelBoundsCheck(loc, idx[0], line);
+        mlir::Value f32Val = castType(loc, newVal, f32Ty);
+        mlir::Value oldPx = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{c0});
+        mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+            loc, oldPx.getType(), oldPx, f32Val, idx[0]);
+        builder.create<mlir::memref::StoreOp>(loc, updated, it.slot, mlir::ValueRange{c0});
+        return mlir::success();
+      }
+      if (llvm::isa<mlir::imageflow::ImageType>(elemTy)) {
+        mlir::Value img = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{c0});
+        if (idx.size() == 2) {
+          builder.create<mlir::imageflow::WritePixelOp>(loc, img, idx[0], idx[1], newVal);
+          return mlir::success();
+        }
+        assert(idx.size() == 3);
+        emitPixelBoundsCheck(loc, idx[2], line);
+        mlir::Value f32Val = castType(loc, newVal, f32Ty);
+        mlir::Value oldPx = builder.create<mlir::imageflow::ReadPixelOp>(
+            loc, builder.getType<mlir::imageflow::PixelType>(), img, idx[0], idx[1]);
+        mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+            loc, oldPx.getType(), oldPx, f32Val, idx[2]);
+        builder.create<mlir::imageflow::WritePixelOp>(loc, img, idx[0], idx[1], updated);
+        return mlir::success();
+      }
+    }
+
+    // Array<Pixel>
+    if (llvm::isa<mlir::imageflow::PixelType>(elemTy)) {
+      emitArrayBoundsCheck(loc, it.slot, {idx[0]}, line);
+      if (idx.size() == 1) {
+        newVal = castType(loc, newVal, elemTy);
+        builder.create<mlir::memref::StoreOp>(loc, newVal, it.slot, mlir::ValueRange{idx[0]});
+        return mlir::success();
+      }
+      assert(idx.size() == 2);
+      emitPixelBoundsCheck(loc, idx[1], line);
+      mlir::Value f32Val = castType(loc, newVal, f32Ty);
+      mlir::Value oldPx = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{idx[0]});
+      mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+          loc, oldPx.getType(), oldPx, f32Val, idx[1]);
+      builder.create<mlir::memref::StoreOp>(loc, updated, it.slot, mlir::ValueRange{idx[0]});
+      return mlir::success();
+    }
+
+    // Array<Image>
+    if (llvm::isa<mlir::imageflow::ImageType>(elemTy)) {
+      emitArrayBoundsCheck(loc, it.slot, {idx[0]}, line);
+      if (idx.size() == 1) {
+        newVal = castType(loc, newVal, elemTy);
+        builder.create<mlir::memref::StoreOp>(loc, newVal, it.slot, mlir::ValueRange{idx[0]});
+        return mlir::success();
+      }
+      mlir::Value img = builder.create<mlir::memref::LoadOp>(loc, it.slot, mlir::ValueRange{idx[0]});
+      if (idx.size() == 3) {
+        builder.create<mlir::imageflow::WritePixelOp>(loc, img, idx[1], idx[2], newVal);
+        return mlir::success();
+      }
+      assert(idx.size() == 4);
+      emitPixelBoundsCheck(loc, idx[3], line);
+      mlir::Value f32Val = castType(loc, newVal, f32Ty);
+      mlir::Value oldPx = builder.create<mlir::imageflow::ReadPixelOp>(
+          loc, builder.getType<mlir::imageflow::PixelType>(), img, idx[1], idx[2]);
+      mlir::Value updated = builder.create<mlir::imageflow::PixelInsertOp>(
+          loc, oldPx.getType(), oldPx, f32Val, idx[3]);
+      builder.create<mlir::imageflow::WritePixelOp>(loc, img, idx[1], idx[2], updated);
+      return mlir::success();
+    }
+
+    // Array<Scalar>
+    emitArrayBoundsCheck(loc, it.slot, idx, line);
+    newVal = castType(loc, newVal, elemTy);
+    builder.create<mlir::memref::StoreOp>(loc, newVal, it.slot, idx);
+    return mlir::success();
+  }
+
+  llvm_unreachable("Unsupported index target in storeIndexTarget");
+  return mlir::failure();
 }
 
 mlir::LogicalResult MLIRGenImpl::generateBlock(AstNode *blockNode) {
@@ -954,8 +1343,8 @@ mlir::LogicalResult MLIRGenImpl::generateStatements(AstNodeList *stmts) {
         break;
     }
 
-    // handle AST_IF nodes having return statements
-    if (stmt->kind == AST_IF) {
+    // handle AST_IF nodes having return statements outside loops
+    if (stmt->kind == AST_IF && loopStack.empty()) {
       bool thenRet = blockAlwaysReturns(stmt->as.if_stmt.then_block);
       bool elseRet = stmt->as.if_stmt.else_block && blockAlwaysReturns(stmt->as.if_stmt.else_block);
 
@@ -1015,6 +1404,13 @@ mlir::LogicalResult MLIRGenImpl::generateReturningIf(AstNode *ifNode,
     }
     if (!retType) {
       appendYield(loc);
+    } else {
+      mlir::Block *curB = builder.getBlock();
+      if (curB && (curB->empty() || !curB->back().hasTrait<mlir::OpTrait::IsTerminator>())) {
+        mlir::Value fallback = funcReturnSlot ? loadScalar(loc, funcReturnSlot)
+                                              : builder.create<mlir::arith::ConstantIntOp>(loc, 0, 32);
+        builder.create<mlir::scf::YieldOp>(loc, fallback);
+      }
     }
     return mlir::success();
   };
@@ -1088,6 +1484,12 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
         mlir::Value arrVal = generateExpression(stmt->as.var_decl.init_expr);
         if (!arrVal)
           return mlir::failure();
+        if (stmt->as.var_decl.init_expr->kind != AST_ARRAY && llvm::isa<mlir::MemRefType>(arrVal.getType())) {
+          auto arrTy = llvm::cast<mlir::MemRefType>(arrVal.getType());
+          mlir::Value newBuf = builder.create<mlir::memref::AllocOp>(loc, arrTy);
+          builder.create<mlir::memref::CopyOp>(loc, arrVal, newBuf);
+          arrVal = newBuf;
+        }
         declareVariable(varName, VarKind::ArraySlot, arrVal);
         return mlir::success();
       }
@@ -1101,9 +1503,25 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
         mlir::Value val = generateExpression(stmt->as.var_decl.init_expr);
         if (!val)
           return mlir::failure();
+        if (is_image(stmt->as.var_decl.type) && stmt->as.var_decl.init_expr->kind == AST_LVALUE_ID) {
+          val = builder.create<mlir::imageflow::CopyOp>(loc, domType, val);
+        }
         declareVariable(varName, VarKind::SSAVariable, val, domType);
       } else {
-        declareVariable(varName, VarKind::SSAVariable, nullptr, domType);
+        mlir::Value placeholder;
+        if (llvm::isa<mlir::imageflow::PixelType>(domType)) {
+          auto c0 = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 32);
+          placeholder = builder.create<mlir::imageflow::PixelGrayOp>(loc, domType, c0);
+        } else if (llvm::isa<mlir::imageflow::ImageType>(domType)) {
+          auto dummyMemTy = mlir::MemRefType::get({0, 0, 3}, builder.getF32Type());
+          auto dummyAlloc = builder.create<mlir::memref::AllocOp>(loc, dummyMemTy);
+          placeholder = builder.create<mlir::UnrealizedConversionCastOp>(loc, domType, dummyAlloc.getResult()).getResult(0);
+        } else if (llvm::isa<mlir::imageflow::KernelType>(domType)) {
+          auto dummyMemTy = mlir::MemRefType::get({0, 0}, builder.getF32Type());
+          auto dummyAlloc = builder.create<mlir::memref::AllocOp>(loc, dummyMemTy);
+          placeholder = builder.create<mlir::UnrealizedConversionCastOp>(loc, domType, dummyAlloc.getResult()).getResult(0);
+        }
+        declareVariable(varName, VarKind::SSAVariable, placeholder, domType);
       }
       return mlir::success();
     }
@@ -1124,6 +1542,19 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
 
       initVal = castType(loc, initVal, type);
       storeScalar(loc, initVal, slot);
+    } else {
+      // Zero-initialize uninitialized scalar local variables (M11)
+      mlir::Value zeroVal;
+      if (type.isInteger(1)) {
+        zeroVal = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 1);
+      } else if (type.isInteger(32)) {
+        zeroVal = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 32);
+      } else if (type.isF32()) {
+        zeroVal = builder.create<mlir::arith::ConstantOp>(loc, builder.getF32FloatAttr(0.0f));
+      }
+      if (zeroVal) {
+        storeScalar(loc, zeroVal, slot);
+      }
     }
     return mlir::success();
   }
@@ -1160,6 +1591,10 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
             int64_t maxLen = globalInfo->type.getDimSize(0);
             storeStringBytes(loc, strSlot, sVal, maxLen);
           }
+        }
+
+        if (var->type && llvm::isa<mlir::imageflow::ImageType>(var->type) && stmt->as.assign.value->kind == AST_LVALUE_ID) {
+          newVal = builder.create<mlir::imageflow::CopyOp>(loc, var->type, newVal);
         }
 
         var->value = newVal;
@@ -1200,7 +1635,7 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
         combinedVal = emitCompoundDomainOp(builder, loc, stmt->as.assign.op, oldVal, newVal);
       } else {
         combinedVal = emitCompoundScalarOp(
-            builder, loc, stmt->as.assign.op, oldVal, newVal, slotElemTy, *this);
+            builder, loc, stmt->as.assign.op, oldVal, newVal, slotElemTy, *this, stmt->loc.first_line);
       }
       storeScalar(loc, combinedVal, slot);
     }
@@ -1209,52 +1644,25 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       IndexTarget it;
       if (!resolveIndexTarget(target, it))
         return mlir::failure();
-      mlir::Value slot = it.slot;
-      auto &idxVals = it.indices;
 
-      // Target is an Image: img[r][c]
-      if (llvm::isa<mlir::imageflow::ImageType>(slot.getType())) {
-        if (idxVals.size() != 2) {
-          emitError(target->loc, "Image indexing requires exactly 2 indices [row][col].");
-          return mlir::failure();
-        }
-        if (stmt->as.assign.op == ASSIGN_PLAIN) {
-          builder.create<mlir::imageflow::WritePixelOp>(loc, slot, idxVals[0], idxVals[1], newVal);
-        } else {
-          mlir::Value oldPixel = builder.create<mlir::imageflow::ReadPixelOp>(
-              loc, builder.getType<mlir::imageflow::PixelType>(), slot, idxVals[0], idxVals[1]);
-          mlir::Value combinedPixel = emitCompoundDomainOp(builder, loc, stmt->as.assign.op, oldPixel, newVal);
-          if (!combinedPixel) {
-            emitError(target->loc, "Unsupported compound operator on image pixel.");
-            return mlir::failure();
-          }
-          builder.create<mlir::imageflow::WritePixelOp>(loc, slot, idxVals[0], idxVals[1], combinedPixel);
-        }
-        return mlir::success();
-      }
-
-      // Target is an Array (MemRefType)
-      auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
-      mlir::Type elemTy = memTy.getElementType();
       if (stmt->as.assign.op == ASSIGN_PLAIN) {
-        newVal = castType(loc, newVal, elemTy);
-        builder.create<mlir::memref::StoreOp>(loc, newVal, slot, idxVals);
-      } else {
-        mlir::Value oldVal = builder.create<mlir::memref::LoadOp>(loc, slot, idxVals);
-        mlir::Value combinedVal;
-        if (llvm::isa<mlir::imageflow::PixelType>(elemTy)) {
-          combinedVal = emitCompoundDomainOp(builder, loc, stmt->as.assign.op, oldVal, newVal);
-          if (!combinedVal) {
-            emitError(target->loc, "Unsupported compound operator on pixel array element.");
-            return mlir::failure();
-          }
-        } else {
-          combinedVal = emitCompoundScalarOp(
-              builder, loc, stmt->as.assign.op, oldVal, newVal, elemTy, *this);
-        }
-        builder.create<mlir::memref::StoreOp>(loc, combinedVal, slot, idxVals);
+        return storeIndexTarget(loc, it, newVal, target->loc.first_line);
       }
-      return mlir::success();
+
+      mlir::Value oldVal = loadIndexTarget(loc, it, target->loc.first_line);
+      if (!oldVal)
+        return mlir::failure();
+
+      mlir::Value combinedVal;
+      if (llvm::isa<mlir::imageflow::PixelType>(oldVal.getType())) {
+        combinedVal = emitCompoundDomainOp(builder, loc, stmt->as.assign.op, oldVal, newVal);
+      } else {
+        combinedVal = emitCompoundScalarOp(
+            builder, loc, stmt->as.assign.op, oldVal, newVal, oldVal.getType(), *this, stmt->loc.first_line);
+      }
+      if (!combinedVal)
+        return mlir::failure();
+      return storeIndexTarget(loc, it, combinedVal, target->loc.first_line);
     }
 
   emitError(target->loc, "Unsupported assignment target kind.");
@@ -1393,6 +1801,28 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       }
     }
 
+    if (funcReturnSlot && retVal) {
+      mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+      mlir::Value isAlreadyRet = loadScalar(loc, funcReturnFlag);
+      mlir::Value notYetRet = builder.create<mlir::arith::XOrIOp>(loc, isAlreadyRet, cTrue);
+      auto ifNotRet = builder.create<mlir::scf::IfOp>(loc, notYetRet, false);
+      builder.setInsertionPointToStart(ifNotRet.thenBlock());
+      storeScalar(loc, retVal, funcReturnSlot);
+      appendYield(loc);
+      builder.setInsertionPointAfter(ifNotRet);
+    }
+    if (funcReturnFlag) {
+      mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+      storeScalar(loc, cTrue, funcReturnFlag);
+    }
+
+    for (auto &loop : loopStack) {
+      mlir::Value cTrue = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(true));
+      mlir::Value cFalse = builder.create<mlir::arith::ConstantOp>(loc, builder.getBoolAttr(false));
+      storeScalar(loc, cTrue, loop.breakFlag);
+      storeScalar(loc, cFalse, loop.activeFlag);
+    }
+
     if (currentReturnContext) {
       if (retVal) {
         builder.create<mlir::scf::YieldOp>(loc, retVal);
@@ -1405,6 +1835,10 @@ mlir::LogicalResult MLIRGenImpl::generateStatement(AstNode *stmt) {
       if (insideRegion) {
         appendYield(loc);
       } else {
+        if (funcReturnSlot && retVal) {
+          mlir::Value isRet = loadScalar(loc, funcReturnFlag);
+          retVal = builder.create<mlir::arith::SelectOp>(loc, isRet, loadScalar(loc, funcReturnSlot), retVal);
+        }
         if (retVal)
           builder.create<mlir::func::ReturnOp>(loc, retVal);
         else
@@ -1524,7 +1958,7 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
     }
 
     auto memrefType = mlir::MemRefType::get(shape, elemType);
-    mlir::Value arraySlot = createAlloca(loc, memrefType);
+    mlir::Value arraySlot = builder.create<mlir::memref::AllocOp>(loc, memrefType);
 
     for (size_t idx = 0; idx < flatVals.size(); ++idx) {
       mlir::Value val = castType(loc, flatVals[idx], elemType);
@@ -1548,39 +1982,98 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
     }
     int rows = matrix->as.array.size;
     int cols = 0;
-    llvm::SmallVector<double, 9> values;
-    AstNodeList *rowList = matrix->as.array.elements;
-    while (rowList) {
-      if (rowList->node && rowList->node->kind == AST_ARRAY) {
-        if (cols == 0)
-          cols = rowList->node->as.array.size;
-        AstNodeList *elemList = rowList->node->as.array.elements;
-        while (elemList) {
-          if (elemList->node) {
-            double v = 0.0;
-            if (elemList->node->kind == AST_LITERAL_FLOAT) {
-              v = elemList->node->as.literal_float.value;
-            } else if (elemList->node->kind == AST_LITERAL_INT) {
-              v = (double)elemList->node->as.literal_int.value;
-            } else if (elemList->node->kind == AST_UNARY_EXPR &&
-                       elemList->node->as.unary_expr.op == UNOP_NEG) {
-              AstNode *opNode = elemList->node->as.unary_expr.operand;
-              if (opNode && opNode->kind == AST_LITERAL_FLOAT)
-                v = -opNode->as.literal_float.value;
-              else if (opNode && opNode->kind == AST_LITERAL_INT)
-                v = -(double)opNode->as.literal_int.value;
+
+    // Check whether all elements are literals (M8)
+    bool allLiteral = true;
+    AstNodeList *checkRows = matrix->as.array.elements;
+    while (checkRows && allLiteral) {
+      if (checkRows->node && checkRows->node->kind == AST_ARRAY) {
+        AstNodeList *checkElems = checkRows->node->as.array.elements;
+        while (checkElems && allLiteral) {
+          AstNode *e = checkElems->node;
+          if (e) {
+            bool isLit = (e->kind == AST_LITERAL_FLOAT || e->kind == AST_LITERAL_INT);
+            if (!isLit && e->kind == AST_UNARY_EXPR && e->as.unary_expr.op == UNOP_NEG) {
+              AstNode *opNode = e->as.unary_expr.operand;
+              isLit = (opNode && (opNode->kind == AST_LITERAL_FLOAT || opNode->kind == AST_LITERAL_INT));
             }
-            values.push_back(v);
+            if (!isLit)
+              allLiteral = false;
           }
-          elemList = elemList->next;
+          checkElems = checkElems->next;
         }
       }
-      rowList = rowList->next;
+      checkRows = checkRows->next;
     }
-    auto kernelTy = builder.getType<mlir::imageflow::KernelType>();
-    return builder.create<mlir::imageflow::KernelConstantOp>(
-        loc, kernelTy, builder.getI32IntegerAttr(rows),
-        builder.getI32IntegerAttr(cols), builder.getF64ArrayAttr(values));
+
+    if (allLiteral) {
+      llvm::SmallVector<double, 9> values;
+      AstNodeList *rowList = matrix->as.array.elements;
+      while (rowList) {
+        if (rowList->node && rowList->node->kind == AST_ARRAY) {
+          if (cols == 0)
+            cols = rowList->node->as.array.size;
+          AstNodeList *elemList = rowList->node->as.array.elements;
+          while (elemList) {
+            if (elemList->node) {
+              double v = 0.0;
+              if (elemList->node->kind == AST_LITERAL_FLOAT) {
+                v = elemList->node->as.literal_float.value;
+              } else if (elemList->node->kind == AST_LITERAL_INT) {
+                v = (double)elemList->node->as.literal_int.value;
+              } else if (elemList->node->kind == AST_UNARY_EXPR &&
+                         elemList->node->as.unary_expr.op == UNOP_NEG) {
+                AstNode *opNode = elemList->node->as.unary_expr.operand;
+                if (opNode && opNode->kind == AST_LITERAL_FLOAT)
+                  v = -opNode->as.literal_float.value;
+                else if (opNode && opNode->kind == AST_LITERAL_INT)
+                  v = -(double)opNode->as.literal_int.value;
+              }
+              values.push_back(v);
+            }
+            elemList = elemList->next;
+          }
+        }
+        rowList = rowList->next;
+      }
+      auto kernelTy = builder.getType<mlir::imageflow::KernelType>();
+      return builder.create<mlir::imageflow::KernelConstantOp>(
+          loc, kernelTy, builder.getI32IntegerAttr(rows),
+          builder.getI32IntegerAttr(cols), builder.getF64ArrayAttr(values));
+    }
+
+    // Dynamic kernel from variables or runtime expressions (M8)
+    AstNodeList *firstRow = matrix->as.array.elements;
+    if (firstRow && firstRow->node && firstRow->node->kind == AST_ARRAY)
+      cols = firstRow->node->as.array.size;
+    mlir::Value cRows = builder.create<mlir::arith::ConstantIndexOp>(loc, rows);
+    mlir::Value cCols = builder.create<mlir::arith::ConstantIndexOp>(loc, cols);
+    auto memrefType = mlir::MemRefType::get({mlir::ShapedType::kDynamic, mlir::ShapedType::kDynamic}, builder.getF32Type());
+    mlir::Value kMem = builder.create<mlir::memref::AllocOp>(loc, memrefType, mlir::ValueRange{cRows, cCols});
+    int r = 0;
+    AstNodeList *curRow = matrix->as.array.elements;
+    while (curRow) {
+      if (curRow->node && curRow->node->kind == AST_ARRAY) {
+        int c = 0;
+        AstNodeList *curElem = curRow->node->as.array.elements;
+        while (curElem) {
+          if (curElem->node) {
+            mlir::Value v = generateExpression(curElem->node);
+            if (!v) return nullptr;
+            v = castType(loc, v, builder.getF32Type());
+            mlir::Value rIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, r);
+            mlir::Value cIdx = builder.create<mlir::arith::ConstantIndexOp>(loc, c);
+            builder.create<mlir::memref::StoreOp>(loc, v, kMem, mlir::ValueRange{rIdx, cIdx});
+          }
+          curElem = curElem->next;
+          c++;
+        }
+      }
+      curRow = curRow->next;
+      r++;
+    }
+    return builder.create<mlir::UnrealizedConversionCastOp>(
+        loc, builder.getType<mlir::imageflow::KernelType>(), kMem).getResult(0);
   }
 
   case AST_LVALUE_ID: {
@@ -1600,15 +2093,8 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
     IndexTarget it;
     if (!resolveIndexTarget(expr, it))
       return nullptr;
-    if (llvm::isa<mlir::imageflow::ImageType>(it.slot.getType())) {
-      if (it.indices.size() != 2) {
-        emitError(expr->loc, "Image indexing requires exactly 2 indices [row][col].");
-        return nullptr;
-      }
-      return builder.create<mlir::imageflow::ReadPixelOp>(
-          loc, builder.getType<mlir::imageflow::PixelType>(), it.slot, it.indices[0], it.indices[1]);
-    }
-    return builder.create<mlir::memref::LoadOp>(loc, it.slot, it.indices);
+    auto loc = getLoc(expr->loc);
+    return loadIndexTarget(loc, it, expr->loc.first_line);
   }
 
   case AST_CALL: {
@@ -1636,7 +2122,14 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
         }
       }
 
+      ensureStackGuardDeclarations(loc);
+      mlir::Value cLine = builder.create<mlir::arith::ConstantIndexOp>(loc, expr->loc.first_line);
+      builder.create<mlir::func::CallOp>(loc, "imageflow_runtime_enter_frame", mlir::TypeRange{}, cLine);
+
       auto callOp = builder.create<mlir::func::CallOp>(loc, callee, argVals);
+
+      builder.create<mlir::func::CallOp>(loc, "imageflow_runtime_exit_frame", mlir::TypeRange{});
+
       if (callOp.getNumResults() > 0)
         return callOp.getResult(0);
       return nullptr;
@@ -1717,18 +2210,18 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
     // Arithmetic
     case BINOP_ADD:
       return isFp ? mlir::Value(builder.create<mlir::arith::AddFOp>(loc, lhs, rhs))
-                  : mlir::Value(builder.create<mlir::arith::AddIOp>(loc, lhs, rhs));
+                  : emitCheckedIntArith(loc, BINOP_ADD, lhs, rhs, expr->loc.first_line);
     case BINOP_SUB:
       return isFp ? mlir::Value(builder.create<mlir::arith::SubFOp>(loc, lhs, rhs))
-                  : mlir::Value(builder.create<mlir::arith::SubIOp>(loc, lhs, rhs));
+                  : emitCheckedIntArith(loc, BINOP_SUB, lhs, rhs, expr->loc.first_line);
     case BINOP_MUL:
       return isFp ? mlir::Value(builder.create<mlir::arith::MulFOp>(loc, lhs, rhs))
-                  : mlir::Value(builder.create<mlir::arith::MulIOp>(loc, lhs, rhs));
+                  : emitCheckedIntArith(loc, BINOP_MUL, lhs, rhs, expr->loc.first_line);
     case BINOP_DIV:
       return isFp ? mlir::Value(builder.create<mlir::arith::DivFOp>(loc, lhs, rhs))
-                  : mlir::Value(builder.create<mlir::arith::DivSIOp>(loc, lhs, rhs));
+                  : emitCheckedIntArith(loc, BINOP_DIV, lhs, rhs, expr->loc.first_line);
     case BINOP_MOD:
-      return builder.create<mlir::arith::RemSIOp>(loc, lhs, rhs);
+      return emitCheckedIntArith(loc, BINOP_MOD, lhs, rhs, expr->loc.first_line);
 
     // Comparisons
     case BINOP_EQ:
@@ -1803,7 +2296,7 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
           if (var->type && llvm::isa<mlir::imageflow::PixelType>(var->type)) {
             newVal = emitDomainIncDec(builder, loc, oldVal, isInc);
           } else {
-            newVal = emitScalarIncDec(builder, loc, oldVal, isInc);
+            newVal = emitScalarIncDec(builder, loc, oldVal, isInc, *this, expr->loc.first_line);
           }
           storeScalar(loc, newVal, slot);
           return isPre ? newVal : oldVal;
@@ -1813,41 +2306,24 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
         return nullptr;
       }
 
-      // Indexed lvalue - arr[i]++ and img[r][c]++
+      // Indexed lvalue - arr[i]++, img[r][c]++, p[k]++, etc.
       if (operand->kind == AST_INDEX) {
         IndexTarget it;
         if (!resolveIndexTarget(operand, it))
           return nullptr;
-        mlir::Value slot = it.slot;
-        auto &idxVals = it.indices;
 
-        // Image pixel: img[r][c]++
-        if (llvm::isa<mlir::imageflow::ImageType>(slot.getType())) {
-          if (idxVals.size() != 2) {
-            emitError(expr->loc, "Image indexing requires exactly 2 indices [row][col].");
-            return nullptr;
-          }
-          mlir::Value oldVal = builder.create<mlir::imageflow::ReadPixelOp>(
-              loc, builder.getType<mlir::imageflow::PixelType>(), slot, idxVals[0], idxVals[1]);
-          mlir::Value newVal = emitDomainIncDec(builder, loc, oldVal, isInc);
-          builder.create<mlir::imageflow::WritePixelOp>(loc, slot, idxVals[0], idxVals[1], newVal);
-          return isPre ? newVal : oldVal;
+        mlir::Value oldVal = loadIndexTarget(loc, it, expr->loc.first_line);
+        if (!oldVal)
+          return nullptr;
+        mlir::Value newVal;
+        if (llvm::isa<mlir::imageflow::PixelType>(oldVal.getType())) {
+          newVal = emitDomainIncDec(builder, loc, oldVal, isInc);
+        } else {
+          newVal = emitScalarIncDec(builder, loc, oldVal, isInc, *this, expr->loc.first_line);
         }
-
-        // Array element: arr[i]++
-        if (llvm::isa<mlir::MemRefType>(slot.getType())) {
-          auto memTy = llvm::cast<mlir::MemRefType>(slot.getType());
-          mlir::Type elemTy = memTy.getElementType();
-          mlir::Value oldVal = builder.create<mlir::memref::LoadOp>(loc, slot, idxVals);
-          mlir::Value newVal = llvm::isa<mlir::imageflow::PixelType>(elemTy)
-                                   ? emitDomainIncDec(builder, loc, oldVal, isInc)
-                                   : emitScalarIncDec(builder, loc, oldVal, isInc);
-          builder.create<mlir::memref::StoreOp>(loc, newVal, slot, idxVals);
-          return isPre ? newVal : oldVal;
-        }
-
-        emitError(expr->loc, "Increment/decrement on unsupported indexed target.");
-        return nullptr;
+        if (!newVal || mlir::failed(storeIndexTarget(loc, it, newVal, expr->loc.first_line)))
+          return nullptr;
+        return isPre ? newVal : oldVal;
       }
 
       emitError(expr->loc, "Increment/decrement requires lvalue identifier or indexed expression.");
@@ -1864,7 +2340,7 @@ mlir::Value MLIRGenImpl::generateExpression(AstNode *expr) {
         return builder.create<mlir::arith::NegFOp>(loc, val);
       } else {
         mlir::Value zero = builder.create<mlir::arith::ConstantOp>(loc, builder.getZeroAttr(val.getType()));
-        return builder.create<mlir::arith::SubIOp>(loc, zero, val);
+        return emitCheckedIntArith(loc, BINOP_SUB, zero, val, expr->loc.first_line);
       }
     case UNOP_NOT: {
       if (val.getType() != builder.getI1Type()) {

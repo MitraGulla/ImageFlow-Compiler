@@ -119,6 +119,8 @@ public:
     llvm::SmallVector<mlir::Value, 4> indices;
   };
   bool resolveIndexTarget(AstNode *expr, IndexTarget &target);
+  mlir::Value loadIndexTarget(mlir::Location loc, const IndexTarget &it, int64_t line);
+  mlir::LogicalResult storeIndexTarget(mlir::Location loc, const IndexTarget &it, mlir::Value newVal, int64_t line);
 
   void recordStringVariable(llvm::StringRef name, const std::string &value);
   std::string getStringValue(AstNode *expr);
@@ -152,6 +154,14 @@ public:
   void storeStringBytes(mlir::Location loc, mlir::Value slot, llvm::StringRef str, int64_t maxLen);
   static bool isStringMemRef(mlir::Type t);
 
+  // Runtime safety check helpers
+  void emitArrayBoundsCheck(mlir::Location loc, mlir::Value memrefVal,
+                            mlir::ValueRange indices, int64_t line);
+  void emitPixelBoundsCheck(mlir::Location loc, mlir::Value channelIdx, int64_t line);
+  mlir::Value emitCheckedIntArith(mlir::Location loc, BinaryOp op,
+                                  mlir::Value lhs, mlir::Value rhs, int64_t line);
+  void ensureStackGuardDeclarations(mlir::Location loc);
+
 protected:
   mlir::MLIRContext &context;
   mlir::OpBuilder builder;
@@ -161,6 +171,8 @@ protected:
   std::deque<llvm::StringMap<VariableInfo>> scopes;
   mlir::func::FuncOp currentFuncOp;
   llvm::SmallVector<LoopState, 4> loopStack;
+  mlir::Value funcReturnSlot = nullptr;
+  mlir::Value funcReturnFlag = nullptr;
   
   llvm::SmallVector<GlobalVarInfo, 4> globalVariables;
 

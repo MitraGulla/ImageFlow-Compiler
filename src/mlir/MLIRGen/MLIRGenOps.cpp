@@ -44,13 +44,13 @@ static std::string getBoundaryModeStr(MLIRGenImpl &gen, AstNode *arg, SourceLoc 
   return "edge";
 }
 
-static std::string getDirectionStr(MLIRGenImpl &gen, AstNode *arg, SourceLoc loc){
-  if(!arg || arg->kind != AST_DIRECTION){
+static std::string getDirectionStr(MLIRGenImpl &gen, AstNode *arg, SourceLoc loc) {
+  if (!arg || arg->kind != AST_DIRECTION) {
     gen.emitError(loc, "Expected a valid direction constant.");
     return "HORIZONTAL";
   }
 
-  switch(arg->as.direction.direction){
+  switch (arg->as.direction.direction) {
   case DIR_HORIZONTAL:
     return "HORIZONTAL";
   case DIR_VERTICAL:
@@ -67,7 +67,7 @@ static std::string getDirectionStr(MLIRGenImpl &gen, AstNode *arg, SourceLoc loc
   }
 }
 
-mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
+mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc) {
   mlir::OpBuilder &builder = gen.getBuilder();
   auto mlirLoc = gen.getLoc(loc);
   auto imageType = builder.getType<mlir::imageflow::ImageType>();
@@ -75,11 +75,11 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
 
   // Collect arguments into an indexed vector for O(1) access
   llvm::SmallVector<AstNode *, 6> args;
-  for(AstNodeList *curr = call.args; curr; curr = curr->next){
+  for (AstNodeList *curr = call.args; curr; curr = curr->next) {
     args.push_back(curr->node);
   }
 
-  switch(call.kind){
+  switch (call.kind) {
   // load and save operations
   case CALL_LOAD: {
     if (args.empty())
@@ -91,7 +91,7 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
   }
 
   case CALL_SAVE: {
-    if(args.size() < 2)
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     if (!img)
@@ -159,11 +159,12 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
       return nullptr;
     std::string dir = getDirectionStr(gen, args[1], loc);
     return builder.create<mlir::imageflow::FlipOp>(mlirLoc, imageType, img, builder.getStringAttr(dir));
-  } 
+  }
+
 
   // Filtering and image enhancement operations
-  case CALL_GRAYSCALE:{
-    if(args.empty())
+  case CALL_GRAYSCALE: {
+    if (args.empty())
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     if (!img)
@@ -172,7 +173,7 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
   }
 
   case CALL_THRESHOLD: {
-    if(args.size() < 2)
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value thresh = gen.generateExpression(args[1]);
@@ -182,7 +183,7 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
   }
 
   case CALL_BLUR: {
-    if(args.size() < 2)
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value k = gen.generateExpression(args[1]);
@@ -193,33 +194,33 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
   }
 
   case CALL_GAUSSIAN_BLUR: {
-    if(args.size() < 3)
+    if (args.size() < 3)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value k = gen.generateExpression(args[1]);
     mlir::Value sigma = ensureF32(builder, mlirLoc, gen.generateExpression(args[2]));
-    if(!img || !k || !sigma)
+    if (!img || !k || !sigma)
       return nullptr;
-    std::string boundary = (args.size() > 3)? getBoundaryModeStr(gen, args[3], loc) : "edge";
+    std::string boundary = (args.size() > 3) ? getBoundaryModeStr(gen, args[3], loc) : "edge";
     return builder.create<mlir::imageflow::GaussianBlurOp>(mlirLoc, imageType, img, k, sigma, builder.getStringAttr(boundary));
   }
 
   case CALL_SHARPEN: {
-    if(args.size() < 2)
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value strength = ensureF32(builder, mlirLoc, gen.generateExpression(args[1]));
-    if(!img || !strength)
+    if (!img || !strength)
       return nullptr;
     return builder.create<mlir::imageflow::SharpenOp>(mlirLoc, imageType, img, strength);
   }
 
   case CALL_MEDIAN_FILTER: {
-    if(args.size() < 2)
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value k = gen.generateExpression(args[1]);
-    if(!img || !k)
+    if (!img || !k)
       return nullptr;
     std::string boundary = (args.size() > 2) ? getBoundaryModeStr(gen, args[2], loc) : "edge";
     return builder.create<mlir::imageflow::MedianFilterOp>(mlirLoc, imageType, img, k, 
@@ -228,10 +229,10 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
 
   // Edge detection and convolution operations
   case CALL_SOBEL: {
-    if(args.empty())
+    if (args.empty())
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
-    if(!img)
+    if (!img)
       return nullptr;
     std::string dir = (args.size() > 1) ? getDirectionStr(gen, args[1], loc) : "BOTH";
     std::string boundary = (args.size() > 2) ? getBoundaryModeStr(gen, args[2], loc) : "edge";
@@ -239,11 +240,11 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
                                 builder.getStringAttr(dir), builder.getStringAttr(boundary));
   }
 
-  case CALL_PREWITT:{
-    if(args.empty())
+  case CALL_PREWITT: {
+    if (args.empty())
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
-    if(!img)
+    if (!img)
       return nullptr;
     std::string dir = (args.size() > 1) ? getDirectionStr(gen, args[1], loc) : "BOTH";
     std::string boundary = (args.size() > 2) ? getBoundaryModeStr(gen, args[2], loc) : "edge";
@@ -251,31 +252,30 @@ mlir::Value generateImageOp(MLIRGenImpl &gen, AstCall &call, SourceLoc loc){
                                 builder.getStringAttr(dir), builder.getStringAttr(boundary));
   }
 
-  case CALL_LAPLACIAN:{
-    if(args.size() < 2)
+  case CALL_LAPLACIAN: {
+    if (args.size() < 1)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
-    mlir::Value k = gen.generateExpression(args[1]);
-    if(!img || !k)
+    if (!img)
       return nullptr;
-    std::string boundary = (args.size() > 2)? getBoundaryModeStr(gen, args[2], loc) : "edge";
-    return builder.create<mlir::imageflow::LaplacianOp>(mlirLoc, imageType, img, k, builder.getStringAttr(boundary));
+    std::string boundary = (args.size() > 1) ? getBoundaryModeStr(gen, args[1], loc) : "edge";
+    return builder.create<mlir::imageflow::LaplacianOp>(mlirLoc, imageType, img, builder.getStringAttr(boundary));
   }
 
-  case CALL_CONVOLVE:{
-    if(args.size() < 2)
+  case CALL_CONVOLVE: {
+    if (args.size() < 2)
       return nullptr;
     mlir::Value img = gen.generateExpression(args[0]);
     mlir::Value kernel = gen.generateExpression(args[1]);
-    if(!img || !kernel)
+    if (!img || !kernel)
       return nullptr;
-    std::string boundary = (args.size() > 2)? getBoundaryModeStr(gen, args[2], loc) : "edge";
+    std::string boundary = (args.size() > 2) ? getBoundaryModeStr(gen, args[2], loc) : "edge";
     return builder.create<mlir::imageflow::ConvolveOp>(mlirLoc, imageType, img, kernel, builder.getStringAttr(boundary));
   }
 
-   // mapping Operations
+  // mapping Operations
   case CALL_CLAMP: {
-    if(args.size() < 3)
+    if (args.size() < 3)
       return nullptr;
     mlir::Value val = gen.generateExpression(args[0]);
     mlir::Value lo = gen.generateExpression(args[1]);
