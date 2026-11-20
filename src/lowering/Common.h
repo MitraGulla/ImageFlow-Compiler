@@ -7,8 +7,11 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
+#include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include <memory>
 
 namespace imageflow {
 
@@ -27,12 +30,19 @@ struct RGBPixel {
   static RGBPixel fromVector(OpBuilder &builder, Location loc, Value vec);
 };
 
+struct Neighborhood3x3 {
+  RGBPixel p[3][3];
+};
+
+using PixelLoaderFn = llvm::function_ref<RGBPixel(OpBuilder &builder, Location loc, Value y, Value x)>;
+
 MemRefType getImageMemRefType(MLIRContext *context);
 VectorType getPixelVectorType(MLIRContext *context);
 void configureImageFlowTypeConverter(TypeConverter &typeConverter);
 
 Value createF32Constant(OpBuilder &builder, Location loc, float val);
 Value getOrEmitF32(OpBuilder &builder, Location loc, Value val);
+Value getOrEmitI32(OpBuilder &builder, Location loc, Value val);
 Value ensureIndex(OpBuilder &builder, Location loc, Value val);
 
 void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
@@ -45,20 +55,100 @@ void createImage2DLoop(OpBuilder &builder, Location loc, Value height, Value wid
 RGBPixel loadRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x);
 void storeRGBPixel(OpBuilder &builder, Location loc, Value imageMemRef, Value y, Value x, RGBPixel pixel);
 
+RGBPixel sampleWithBoundary(OpBuilder &builder, Location loc,
+                            PixelLoaderFn loader,
+                            Value y, Value x, Value height, Value width,
+                            Value dy, Value dx, StringRef boundaryMode);
+
+RGBPixel sampleImageWithBoundary(OpBuilder &builder, Location loc, Value imageMemRef,
+                                Value y, Value x, Value height, Value width,
+                                Value dy, Value dx, StringRef boundaryMode);
+
+RGBPixel sampleImageWithBoundary(OpBuilder &builder, Location loc, Value imageMemRef,
+                                Value y, Value x, Value height, Value width,
+                                int64_t dy, int64_t dx, StringRef boundaryMode);
+
+Neighborhood3x3 loadNeighborhood3x3(OpBuilder &builder, Location loc,
+                                    PixelLoaderFn loader,
+                                    Value y, Value x, Value height, Value width,
+                                    StringRef boundaryMode);
+
+Neighborhood3x3 loadNeighborhood3x3(OpBuilder &builder, Location loc, Value imageMemRef,
+                                    Value y, Value x, Value height, Value width,
+                                    StringRef boundaryMode);
+
 RGBPixel evalAdd(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs);
 RGBPixel evalSub(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs);
 RGBPixel evalMul(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, bool isScalar);
 RGBPixel evalDiv(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, bool isScalar);
 RGBPixel evalBitwise(OpBuilder &builder, Location loc, RGBPixel lhs, RGBPixel rhs, unsigned opKind);
-
 RGBPixel evalClamp(OpBuilder &builder, Location loc, RGBPixel input, Value lo, Value hi);
 RGBPixel evalThreshold(OpBuilder &builder, Location loc, RGBPixel input, Value thresh,
                        Value wR, Value wG, Value wB, Value c0, Value c255);
 RGBPixel evalGrayscale(OpBuilder &builder, Location loc, RGBPixel input,
                       Value wR, Value wG, Value wB);
 
+RGBPixel evalSobel(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                   Value y, Value x, Value height, Value width,
+                   StringRef dir, StringRef boundary);
+RGBPixel evalSobel(OpBuilder &builder, Location loc, Value inputMemRef,
+                   Value y, Value x, Value height, Value width,
+                   StringRef dir, StringRef boundary);
+
+RGBPixel evalPrewitt(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                     Value y, Value x, Value height, Value width,
+                     StringRef dir, StringRef boundary);
+RGBPixel evalPrewitt(OpBuilder &builder, Location loc, Value inputMemRef,
+                     Value y, Value x, Value height, Value width,
+                     StringRef dir, StringRef boundary);
+
+RGBPixel evalSharpen(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                     Value y, Value x, Value height, Value width,
+                     Value strength);
+RGBPixel evalSharpen(OpBuilder &builder, Location loc, Value inputMemRef,
+                     Value y, Value x, Value height, Value width,
+                     Value strength);
+
+RGBPixel evalLaplacian(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                       Value y, Value x, Value height, Value width,
+                       StringRef boundary);
+RGBPixel evalLaplacian(OpBuilder &builder, Location loc, Value inputMemRef,
+                       Value y, Value x, Value height, Value width,
+                       StringRef boundary);
+
+RGBPixel evalBlur(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                  Value y, Value x, Value height, Value width,
+                  Value kSizeI32, StringRef boundary);
+RGBPixel evalBlur(OpBuilder &builder, Location loc, Value inputMemRef,
+                  Value y, Value x, Value height, Value width,
+                  Value kSizeI32, StringRef boundary);
+
+RGBPixel evalConvolve(OpBuilder &builder, Location loc, PixelLoaderFn loader, Value kernelMemRef,
+                      Value y, Value x, Value height, Value width,
+                      StringRef boundary);
+RGBPixel evalConvolve(OpBuilder &builder, Location loc, Value inputMemRef, Value kernelMemRef,
+                      Value y, Value x, Value height, Value width,
+                      StringRef boundary);
+
+Value createGaussianKernelMemRef(OpBuilder &builder, Location loc, Value kValI32, Value sigmaF32);
+
+RGBPixel evalMedianFilter(OpBuilder &builder, Location loc, PixelLoaderFn loader,
+                          Value y, Value x, Value height, Value width,
+                          Value kSizeI32, StringRef boundary,
+                          Value bufR = Value(), Value bufG = Value(), Value bufB = Value());
+RGBPixel evalMedianFilter(OpBuilder &builder, Location loc, Value inputMemRef,
+                          Value y, Value x, Value height, Value width,
+                          Value kSizeI32, StringRef boundary,
+                          Value bufR = Value(), Value bufG = Value(), Value bufB = Value());
+
 void populatePixelLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
 void populatePointwiseLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+void populateGeometricLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+void populateSpatialStencilLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+void populateFusionLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+void populateIOLoweringPatterns(TypeConverter &typeConverter, RewritePatternSet &patterns);
+
+std::unique_ptr<mlir::Pass> createLowerImageFlowToStdPass();
 
 }
 

@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "OptLogger.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/IRMapping.h"
 
@@ -56,16 +57,20 @@ struct PointwiseStencilPairPattern : public RewritePattern {
         map.map(img, pixelArg);
       }
 
+      // Compute the pointwise operation for each neighbor pixel as it is sampled
       Value neighborPixel = cloneOpAsPixel(rewriter, loc, producer, map);
       if (!neighborPixel)
         return failure();
 
+      // Run the filter using the computed neighbor pixels
       Value stencilPixel = cloneStencilAsPixelOp(rewriter, loc, stencilOp, neighborPixel);
       if (!stencilPixel)
         return failure();
 
       rewriter.create<YieldOp>(loc, stencilPixel);
       rewriter.replaceOp(stencilOp, fuseOp.getResult());
+      OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "PointwiseStencilPairPattern",
+                        "Fused pointwise pre-processing into stencil on-the-fly", stencilOp->getLoc());
       return success();
     }
 
@@ -102,6 +107,7 @@ struct PointwiseStencilPairPattern : public RewritePattern {
         map.map(producerFuseOp.getBody().front().getArgument(i), pixelArg);
       }
 
+      // Clone the chain of pointwise operations inside the new loop
       Value neighborPixel = nullptr;
       for (Operation &innerOp : producerFuseOp.getBody().front()) {
         if (auto yieldOp = dyn_cast<YieldOp>(innerOp)) {
@@ -116,12 +122,15 @@ struct PointwiseStencilPairPattern : public RewritePattern {
       if (!neighborPixel)
         return failure();
 
+      // Run the filter using the computed neighbor pixels
       Value stencilPixel = cloneStencilAsPixelOp(rewriter, loc, stencilOp, neighborPixel);
       if (!stencilPixel)
         return failure();
 
       rewriter.create<YieldOp>(loc, stencilPixel);
       rewriter.replaceOp(stencilOp, fuseOp.getResult());
+      OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "PointwiseStencilPairPattern",
+                        "Fused pointwise pre-processing into stencil on-the-fly", stencilOp->getLoc());
       return success();
     }
 
@@ -216,6 +225,7 @@ struct PointwiseToStencilFusePattern : public OpRewritePattern<FuseOp> {
       OpBuilder::InsertionGuard guard(rewriter);
       rewriter.setInsertionPointToStart(&body);
 
+      // Map primary image to the existing argument, and add arguments for extra images
       IRMapping map;
       map.map(producerImages[0], oldPixelArg);
 
@@ -242,6 +252,8 @@ struct PointwiseToStencilFusePattern : public OpRewritePattern<FuseOp> {
       for (Value extraImg : newInputs) {
         fuseOp.getInputsMutable().append(extraImg);
       }
+      OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "PointwiseToStencilFusePattern",
+                        "Fused pointwise operation into existing stencil loop", fuseOp->getLoc());
       return success();
     }
 

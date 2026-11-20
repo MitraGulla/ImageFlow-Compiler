@@ -9,18 +9,20 @@
 #define GET_TYPEDEF_CLASSES
 #include "ImageFlowTypes.cpp.inc"
 
-namespace mlir::imageflow {
+namespace mlir::imageflow
+{
 
-void ImageFlowDialect::initialize() {
-  addOperations<
+  void ImageFlowDialect::initialize()
+  {
+    addOperations<
 #define GET_OP_LIST
 #include "ImageFlowOps.cpp.inc"
-      >();
+        >();
 
-  addTypes<
+    addTypes<
 #define GET_TYPEDEF_LIST
 #include "ImageFlowTypes.cpp.inc"
-      >();
-}
+        >();
+  }
 
-} 
+}

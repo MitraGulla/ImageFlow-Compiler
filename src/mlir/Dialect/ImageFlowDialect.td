@@ -3,6 +3,7 @@
 
 include "mlir/IR/OpBase.td"
 include "mlir/IR/AttrTypeBase.td"
+include "mlir/IR/BuiltinTypesInterfaces.td"
 
 def ImageFlow_Dialect : Dialect {
   let name = "imageflow";

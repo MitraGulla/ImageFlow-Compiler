@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "OptLogger.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/PatternMatch.h"
 #include <cmath>
@@ -47,86 +48,8 @@ struct GaussianCascadePattern : public OpRewritePattern<GaussianBlurOp> {
         kEffVal,
         sEffVal,
         outerBlur.getBoundaryAttr());
-    return success();
-  }
-};
-
-// Combine Sobel X and Y gradients added together into a single Sobel "BOTH"
-// sobel(img, "X") + sobel(img, "Y") -> sobel(img, "BOTH")
-struct SobelBothPattern : public OpRewritePattern<AddOp> {
-  SobelBothPattern(MLIRContext *ctx) : OpRewritePattern<AddOp>(ctx, 3) {}
-
-  LogicalResult matchAndRewrite(AddOp addOp, PatternRewriter &rewriter) const override {
-    auto sobelLhs = addOp.getLhs().getDefiningOp<SobelOp>();
-    auto sobelRhs = addOp.getRhs().getDefiningOp<SobelOp>();
-    if (!sobelLhs || !sobelRhs)
-      return failure();
-
-    // Must operate on the same input
-    if (sobelLhs.getInput() != sobelRhs.getInput())
-      return failure();
-
-    if (!sobelLhs->hasOneUse() || !sobelRhs->hasOneUse())
-      return failure();
-
-    StringRef dirLhs = sobelLhs.getDirection();
-    StringRef dirRhs = sobelRhs.getDirection();
-
-    // One must be horizontal and the other vertical
-    bool isLhsX = (dirLhs == "X" || dirLhs == "HORIZONTAL");
-    bool isLhsY = (dirLhs == "Y" || dirLhs == "VERTICAL");
-    bool isRhsX = (dirRhs == "X" || dirRhs == "HORIZONTAL");
-    bool isRhsY = (dirRhs == "Y" || dirRhs == "VERTICAL");
-    bool isComplementary = (isLhsX && isRhsY) || (isLhsY && isRhsX);
-    if (!isComplementary)
-      return failure();
-
-    rewriter.replaceOpWithNewOp<SobelOp>(
-        addOp,
-        addOp.getType(),
-        sobelLhs.getInput(),
-        rewriter.getStringAttr("BOTH"),
-        sobelLhs.getBoundaryAttr());
-    return success();
-  }
-};
-
-// Combine Prewitt X and Y gradients added together into a single Prewitt "BOTH"
-// prewitt(img, "X") + prewitt(img, "Y") -> prewitt(img, "BOTH")
-struct PrewittBothPattern : public OpRewritePattern<AddOp> {
-  PrewittBothPattern(MLIRContext *ctx) : OpRewritePattern<AddOp>(ctx, 3) {}
-
-  LogicalResult matchAndRewrite(AddOp addOp, PatternRewriter &rewriter) const override {
-    auto prewittLhs = addOp.getLhs().getDefiningOp<PrewittOp>();
-    auto prewittRhs = addOp.getRhs().getDefiningOp<PrewittOp>();
-    if (!prewittLhs || !prewittRhs)
-      return failure();
-
-    // Must operate on the same input
-    if (prewittLhs.getInput() != prewittRhs.getInput())
-      return failure();
-
-    if (!prewittLhs->hasOneUse() || !prewittRhs->hasOneUse())
-      return failure();
-
-    StringRef dirLhs = prewittLhs.getDirection();
-    StringRef dirRhs = prewittRhs.getDirection();
-
-    // One must be horizontal and the other vertical
-    bool isLhsX = (dirLhs == "X" || dirLhs == "HORIZONTAL");
-    bool isLhsY = (dirLhs == "Y" || dirLhs == "VERTICAL");
-    bool isRhsX = (dirRhs == "X" || dirRhs == "HORIZONTAL");
-    bool isRhsY = (dirRhs == "Y" || dirRhs == "VERTICAL");
-    bool isComplementary = (isLhsX && isRhsY) || (isLhsY && isRhsX);
-    if (!isComplementary)
-      return failure();
-
-    rewriter.replaceOpWithNewOp<PrewittOp>(
-        addOp,
-        addOp.getType(),
-        prewittLhs.getInput(),
-        rewriter.getStringAttr("BOTH"),
-        prewittLhs.getBoundaryAttr());
+    OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "GaussianCascadePattern",
+                      "Combined consecutive Gaussian blurs into single effective blur kernel", outerBlur.getLoc());
     return success();
   }
 };
@@ -206,14 +129,14 @@ struct KernelCascadePattern : public OpRewritePattern<ConvolveOp> {
         innerConvolve.getInput(),
         newKernel.getResult(),
         outerConvolve.getBoundaryAttr());
+    OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "KernelCascadePattern",
+                      "Combined consecutive convolutions into single convolved kernel", outerConvolve.getLoc());
     return success();
   }
 };
 
 void populateStencilCascadeFusionPatterns(RewritePatternSet &patterns) {
   patterns.add<GaussianCascadePattern>(patterns.getContext());
-  patterns.add<SobelBothPattern>(patterns.getContext());
-  patterns.add<PrewittBothPattern>(patterns.getContext());
   patterns.add<KernelCascadePattern>(patterns.getContext());
 }
 

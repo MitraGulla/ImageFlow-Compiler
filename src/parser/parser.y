@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdint.h>
 #include "ast.h"
 
 extern int yylex(void);
@@ -31,7 +32,7 @@ static SourceLoc make_loc(YYLTYPE loc) {
 }
 
 %union {
-    int int_val;
+    int64_t int_val;
     double float_val;
     char *str_val;
     int bool_val;
@@ -225,6 +226,9 @@ if_stmt : IF LPAREN expr RPAREN block_stmt { $$ = ast_create_if($3, $5, NULL, ma
 for_stmt : FOR LPAREN for_init SEMICOLON expr SEMICOLON for_update RPAREN block_stmt {
              $$ = ast_create_for($3, $5, $7, $9, make_loc(@$));
          }
+         | FOR LPAREN for_init SEMICOLON SEMICOLON for_update RPAREN block_stmt {
+             $$ = ast_create_for($3, ast_create_literal_bool(1, make_loc(@$)), $6, $8, make_loc(@$));
+         }
          | FOR LPAREN error RPAREN block_stmt {
             yyerrok;
             ast_free($5);
@@ -406,5 +410,3 @@ void yyerror(const char *s){
     syntax_error_count++;
     fprintf(stderr, "Syntax error at line %d, column %d: %s\n", yylloc.first_line, yylloc.first_column, s);
 }
-
-

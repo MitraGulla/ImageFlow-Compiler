@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "OptLogger.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/IRMapping.h"
 
@@ -76,6 +77,8 @@ struct StencilPointwisePairPattern : public RewritePattern {
 
     rewriter.create<YieldOp>(loc, outputPixel);
     rewriter.replaceOp(op, fuseOp.getResult());
+    OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "StencilPointwisePairPattern",
+                      "Fused stencil filter with following pointwise operation", op->getLoc());
     return success();
   }
 };
@@ -99,6 +102,18 @@ struct StencilToPointwiseFusePattern : public OpRewritePattern<FuseOp> {
 
         Location loc = fuseOp.getLoc();
         Block &body = fuseOp.getBody().front();
+
+        // Stencils cannot consume another stencil inside the same fuse block
+        bool bodyHasStencil = false;
+        for (Operation &op : body) {
+          if (isStencilOp(&op)) {
+            bodyHasStencil = true;
+            break;
+          }
+        }
+        if (bodyHasStencil)
+          continue;
+
         Value oldPixelArg = body.getArgument(idx);
 
         // Put the filter operation at the start of the loop body
@@ -116,6 +131,8 @@ struct StencilToPointwiseFusePattern : public OpRewritePattern<FuseOp> {
 
         // Point the loop input to the original image
         fuseOp->setOperand(idx, sourceImg);
+        OptLogger::record("Pass 3: Pipeline & Stencil Fusion", "StencilToPointwiseFusePattern",
+                          "Fused stencil producer into existing pointwise loop", fuseOp.getLoc());
         return success();
       }
     }
