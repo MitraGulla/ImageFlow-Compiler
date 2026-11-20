@@ -392,8 +392,12 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                     } else if (is_image(target_type)) {
                         if (is_pixel(val_type)) {
                             sema_error(stmt->loc, "arithmetic compound assignment cannot mix Image and Pixel operands");
-                        } else if (is_image(val_type) || is_numeric(val_type)) {
-                            // Image op= Image, Image op= Scalar
+                        } else if (is_image(val_type)) {
+                            if (stmt->as.assign.op == ASSIGN_MUL || stmt->as.assign.op == ASSIGN_DIV) {
+                                sema_error(stmt->loc, "Image *= Image and Image /= Image are not supported");
+                            }
+                        } else if (is_numeric(val_type)) {
+                            // Image op= Scalar
                         } else {
                             sema_error_type(stmt->loc, "invalid operand for Image compound assignment",
                                             "Image or numeric scalar", get_type_name(val_type));
@@ -540,6 +544,10 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
 
     switch (expr->kind) {
         case AST_LITERAL_INT:
+            if (expr->as.literal_int.value > 2147483647LL) {
+                sema_error(expr->loc, "integer literal out of range for 32-bit signed integer");
+                return get_type_error();
+            }
             return get_type_int();
 
         case AST_LITERAL_FLOAT:
@@ -652,12 +660,38 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 return get_type_error();
             }
 
+            // Division / modulo by literal zero check
+            if (op == BINOP_DIV || op == BINOP_MOD) {
+                AstNode *right_expr = expr->as.binary_expr.right;
+                bool is_zero = false;
+                if (right_expr->kind == AST_LITERAL_INT && right_expr->as.literal_int.value == 0) {
+                    is_zero = true;
+                } else if (right_expr->kind == AST_LITERAL_FLOAT && right_expr->as.literal_float.value == 0.0) {
+                    is_zero = true;
+                } else if (right_expr->kind == AST_UNARY_EXPR && right_expr->as.unary_expr.operand) {
+                    AstNode *inner = right_expr->as.unary_expr.operand;
+                    if (inner->kind == AST_LITERAL_INT && inner->as.literal_int.value == 0) {
+                        is_zero = true;
+                    } else if (inner->kind == AST_LITERAL_FLOAT && inner->as.literal_float.value == 0.0) {
+                        is_zero = true;
+                    }
+                }
+                if (is_zero) {
+                    sema_error(right_expr->loc, "division by zero");
+                    return get_type_error();
+                }
+            }
+
             // 1. Arithmetic (+, -, *, /)
             if (op == BINOP_ADD || op == BINOP_SUB || op == BINOP_MUL || 
                 op == BINOP_DIV) {
 
-                // Case A: Image - Image, Image + Image, Image * Image
+                // Case A: Image - Image, Image + Image (reject Image * Image and Image / Image)
                 if (is_image(left) && is_image(right)) {
+                    if (op == BINOP_MUL || op == BINOP_DIV) {
+                        sema_error(expr->loc, "operator '*' or '/' cannot be applied to Image operands");
+                        return get_type_error();
+                    }
                     return get_type_image();
                 }
 
@@ -812,6 +846,15 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
         // Unary Expressions (Negation '-', Not '!', Increment '++', Decrement '--')
         case AST_UNARY_EXPR: {
             UnaryOp op = expr->as.unary_expr.op;
+            if (op == UNOP_NEG && expr->as.unary_expr.operand &&
+                expr->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+                int64_t v = expr->as.unary_expr.operand->as.literal_int.value;
+                if (v > 2147483648LL) {
+                    sema_error(expr->loc, "integer literal out of range for 32-bit signed integer");
+                    return get_type_error();
+                }
+                return get_type_int();
+            }
             AstNode *op_type = check_expression(expr->as.unary_expr.operand, ctx);
             if (is_error_type(op_type)) return get_type_error();
 
@@ -884,11 +927,11 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
             while (i < num_indices) {
                 if (is_image(curr_type)) {
                     int remaining = num_indices - i;
-                    if (remaining != 2) {
+                    if (remaining < 2) {
                         for (int k = i; k < num_indices; k++) {
                             check_expression(idx_nodes[k], ctx);
                         }
-                        sema_error(expr->loc, "image indexing requires 2D coordinates img[row][col]");
+                        sema_error(expr->loc, "image indexing requires at least 2D coordinates img[row][col]");
                         return get_type_error();
                     }
 
@@ -924,19 +967,56 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                         sema_error_type(idx_node->loc, "index must be Int", "Int", get_type_name(idx_type));
                         return get_type_error();
                     }
-                    if (curr_type->as.type.array_size > 0 && idx_node->kind == AST_LITERAL_INT) {
-                        int idx_val = idx_node->as.literal_int.value;
-                        if (idx_val < 0 || idx_val >= curr_type->as.type.array_size) {
+                    int idx_val = 0;
+                    bool has_lit = false;
+                    if (idx_node->kind == AST_LITERAL_INT) {
+                        idx_val = idx_node->as.literal_int.value;
+                        has_lit = true;
+                    } else if (idx_node->kind == AST_UNARY_EXPR && idx_node->as.unary_expr.op == UNOP_NEG &&
+                               idx_node->as.unary_expr.operand && idx_node->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+                        idx_val = -idx_node->as.unary_expr.operand->as.literal_int.value;
+                        has_lit = true;
+                    }
+                    if (has_lit) {
+                        if (idx_val < 0 || (curr_type->as.type.array_size > 0 && idx_val >= curr_type->as.type.array_size)) {
                             sema_error(idx_node->loc, "array index out of bounds");
                             return get_type_error();
                         }
                     }
                     curr_type = curr_type->as.type.element_type;
                     i++;
+                } else if (is_pixel(curr_type)) {
+                    AstNode *idx_node = idx_nodes[i];
+                    AstNode *idx_type = check_expression(idx_node, ctx);
+                    if (is_error_type(idx_type)) {
+                        return get_type_error();
+                    }
+                    if (!is_int(idx_type)) {
+                        sema_error_type(idx_node->loc, "index must be Int", "Int", get_type_name(idx_type));
+                        return get_type_error();
+                    }
+                    int idx_val = 0;
+                    bool has_lit = false;
+                    if (idx_node->kind == AST_LITERAL_INT) {
+                        idx_val = idx_node->as.literal_int.value;
+                        has_lit = true;
+                    } else if (idx_node->kind == AST_UNARY_EXPR && idx_node->as.unary_expr.op == UNOP_NEG &&
+                               idx_node->as.unary_expr.operand && idx_node->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+                        idx_val = -idx_node->as.unary_expr.operand->as.literal_int.value;
+                        has_lit = true;
+                    }
+                    if (has_lit) {
+                        if (idx_val < 0 || idx_val > 2) {
+                            sema_error(idx_node->loc, "pixel channel index out of bounds: must be 0 (R), 1 (G), or 2 (B)");
+                            return get_type_error();
+                        }
+                    }
+                    curr_type = get_type_float();
+                    i++;
                 } else {
                     AstNode *idx_node = idx_nodes[i];
                     check_expression(idx_node, ctx);
-                    sema_error(idx_node->loc, "indexing requires an Array or Image");
+                    sema_error(idx_node->loc, "indexing requires an Array, Image, or Pixel");
                     return get_type_error();
                 }
             }

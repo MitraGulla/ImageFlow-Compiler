@@ -17,9 +17,4 @@ void sema_error_type(SourceLoc loc,const char* msg,const char* expected,const ch
 //to reset error count 
 void sema_error_reset(void);
 
-
-
-
-
-
 #endif

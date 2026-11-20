@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 // Helper to count arguments in linked list
 static int count_args(AstNodeList *args) {
@@ -23,6 +24,22 @@ static AstNode *get_arg(AstNodeList *args, int index) {
         args = args->next;
     }
     return NULL;
+}
+
+// Helper to extract compile-time integer constant (including unary negation)
+static bool get_constant_int_val(AstNode *node, int64_t *out_val) {
+    if (!node) return false;
+    if (node->kind == AST_LITERAL_INT) {
+        *out_val = node->as.literal_int.value;
+        return true;
+    }
+    if (node->kind == AST_UNARY_EXPR && node->as.unary_expr.op == UNOP_NEG) {
+        if (node->as.unary_expr.operand && node->as.unary_expr.operand->kind == AST_LITERAL_INT) {
+            *out_val = -node->as.unary_expr.operand->as.literal_int.value;
+            return true;
+        }
+    }
+    return false;
 }
 
 
@@ -83,6 +100,15 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
                 sema_error_type(call_node->loc, "crop/region coordinates must be Int", "Int", get_type_name(ti));
             }
         }
+        AstNode *wArg = get_arg(args, 3);
+        AstNode *hArg = get_arg(args, 4);
+        int64_t wVal = 0, hVal = 0;
+        if (get_constant_int_val(wArg, &wVal) && wVal <= 0) {
+            sema_error(call_node->loc, "crop width must be positive");
+        }
+        if (get_constant_int_val(hArg, &hVal) && hVal <= 0) {
+            sema_error(call_node->loc, "crop height must be positive");
+        }
         return get_type_image();
     }
 
@@ -93,11 +119,20 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
-        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
-        AstNode *t3 = check_expr(get_arg(args, 2), ctx);
+        AstNode *wArg = get_arg(args, 1);
+        AstNode *hArg = get_arg(args, 2);
+        AstNode *t2 = check_expr(wArg, ctx);
+        AstNode *t3 = check_expr(hArg, ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_int(t2)) sema_error_type(call_node->loc, "width must be Int", "Int", get_type_name(t2));
         if (!is_error_type(t3) && !is_int(t3)) sema_error_type(call_node->loc, "height must be Int", "Int", get_type_name(t3));
+        int64_t wVal = 0, hVal = 0;
+        if (get_constant_int_val(wArg, &wVal) && wVal <= 0) {
+            sema_error(call_node->loc, "resize width must be positive");
+        }
+        if (get_constant_int_val(hArg, &hVal) && hVal <= 0) {
+            sema_error(call_node->loc, "resize height must be positive");
+        }
         return get_type_image();
     }
 
@@ -108,9 +143,17 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
-        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        AstNode *arg2 = get_arg(args, 1);
+        AstNode *t2 = check_expr(arg2, ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_int(t2)) sema_error_type(call_node->loc, "angle must be Int", "Int", get_type_name(t2));
+        int64_t a = 0;
+        if (get_constant_int_val(arg2, &a)) {
+            int64_t norm = ((a % 360) + 360) % 360;
+            if (norm != 0 && norm != 90 && norm != 180 && norm != 270) {
+                sema_error(call_node->loc, "rotate angle must be a multiple of 90 degrees (0, 90, 180, or 270)");
+            }
+        }
         return get_type_image();
     }
 
@@ -121,9 +164,15 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
-        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        AstNode *arg2 = get_arg(args, 1);
+        AstNode *t2 = check_expr(arg2, ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_direction(t2)) sema_error_type(call_node->loc, "2nd argument must be Direction", "Direction", get_type_name(t2));
+        if (arg2->kind == AST_DIRECTION) {
+            if (arg2->as.direction.direction != DIR_HORIZONTAL && arg2->as.direction.direction != DIR_VERTICAL) {
+                sema_error(call_node->loc, "flip direction must be HORIZONTAL or VERTICAL");
+            }
+        }
         return get_type_image();
     }
 
@@ -134,9 +183,15 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
-        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        AstNode *arg2 = get_arg(args, 1);
+        AstNode *t2 = check_expr(arg2, ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_direction(t2)) sema_error_type(call_node->loc, "2nd argument must be Direction", "Direction", get_type_name(t2));
+        if (arg2->kind == AST_DIRECTION) {
+            if (arg2->as.direction.direction != DIR_X && arg2->as.direction.direction != DIR_Y && arg2->as.direction.direction != DIR_BOTH) {
+                sema_error(call_node->loc, "sobel/prewitt direction must be X, Y, or BOTH");
+            }
+        }
         if (num_args == 3) {
             AstNode *t3 = check_expr(get_arg(args, 2), ctx);
             if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
@@ -172,8 +227,8 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         return get_type_image();
     }
 
-    // 10. blur, median_filter, laplacian: (Image, Int [, Boundary]) -> Image
-    if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER || kind == CALL_LAPLACIAN) {
+    // 10. blur, median_filter: (Image, Int [, Boundary]) -> Image
+    if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER) {
         if (num_args < 2 || num_args > 3) {
             sema_error_name(call_node->loc, "expects 2 or 3 arguments (Image, Int [, Boundary])", op_name);
             return get_type_image();
@@ -183,7 +238,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
         if (!is_error_type(t2) && !is_int(t2)) {
             sema_error_type(call_node->loc, "2nd argument must be Int", "Int", get_type_name(t2));
-        } else if (kind == CALL_BLUR || kind == CALL_MEDIAN_FILTER || kind == CALL_LAPLACIAN) {
+        } else {
             AstNode *k_arg = get_arg(args, 1);
             if (k_arg && k_arg->kind == AST_LITERAL_INT) {
                 int k_val = k_arg->as.literal_int.value;
@@ -199,6 +254,23 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             AstNode *t3 = check_expr(get_arg(args, 2), ctx);
             if (!is_error_type(t3) && !is_boundary(t3)) sema_error_type(call_node->loc, "3rd argument must be Boundary", "Boundary", get_type_name(t3));
         } else if (num_args == 2) {
+            call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
+        }
+        return get_type_image();
+    }
+
+    // 10b. laplacian: (Image [, Boundary]) -> Image
+    if (kind == CALL_LAPLACIAN) {
+        if (num_args < 1 || num_args > 2) {
+            sema_error_name(call_node->loc, "expects 1 or 2 arguments (Image [, Boundary])", op_name);
+            return get_type_image();
+        }
+        AstNode *t1 = check_expr(get_arg(args, 0), ctx);
+        if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
+        if (num_args == 2) {
+            AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+            if (!is_error_type(t2) && !is_boundary(t2)) sema_error_type(call_node->loc, "2nd argument must be Boundary", "Boundary", get_type_name(t2));
+        } else if (num_args == 1) {
             call_node->as.call.args = ast_node_list_append(call_node->as.call.args, ast_create_boundary(BOUNDARY_EDGE, call_node->loc));
         }
         return get_type_image();
@@ -228,16 +300,35 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
                 sema_error(call_node->loc, "neighborhood size k must be a positive odd integer");
             }
         }
-        if (!is_error_type(t3) && !is_float(t3)) {
-            sema_error_type(call_node->loc, "sigma must be Float", "Float", get_type_name(t3));
-        } else {
-            AstNode *sigma_arg = get_arg(args, 2);
-            if (sigma_arg && sigma_arg->kind == AST_LITERAL_FLOAT) {
-                if (sigma_arg->as.literal_float.value <= 0.0) {
-                    sema_error(call_node->loc, "sigma must be strictly greater than zero");
+        AstNode *sigma_arg = get_arg(args, 2);
+        if (!is_error_type(t3)) {
+            if (!can_implicitly_convert(t3, get_type_float())) {
+                sema_error_type(call_node->loc, "sigma must be Float", "Float", get_type_name(t3));
+            } else if (!types_match(t3, get_type_float())) {
+                args->next->next->node = ast_create_cast(get_type_float(), sigma_arg, sigma_arg->loc);
+                sigma_arg = args->next->next->node;
+            }
+        }
+        if (sigma_arg) {
+            double val = 1.0;
+            bool check_val = false;
+            if (sigma_arg->kind == AST_LITERAL_FLOAT) {
+                val = sigma_arg->as.literal_float.value;
+                check_val = true;
+            } else if (sigma_arg->kind == AST_LITERAL_INT) {
+                val = (double)sigma_arg->as.literal_int.value;
+                check_val = true;
+            } else if (sigma_arg->kind == AST_CAST) {
+                AstNode *inner = sigma_arg->as.cast.operand;
+                if (inner && inner->kind == AST_LITERAL_INT) {
+                    val = (double)inner->as.literal_int.value;
+                    check_val = true;
+                } else if (inner && inner->kind == AST_LITERAL_FLOAT) {
+                    val = inner->as.literal_float.value;
+                    check_val = true;
                 }
-            } else if (sigma_arg && sigma_arg->kind == AST_UNARY_EXPR && sigma_arg->as.unary_expr.op == UNOP_NEG &&
-                       sigma_arg->as.unary_expr.operand && sigma_arg->as.unary_expr.operand->kind == AST_LITERAL_FLOAT) {
+            }
+            if (check_val && val <= 0.0) {
                 sema_error(call_node->loc, "sigma must be strictly greater than zero");
             }
         }
@@ -257,9 +348,16 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
             return get_type_image();
         }
         AstNode *t1 = check_expr(get_arg(args, 0), ctx);
-        AstNode *t2 = check_expr(get_arg(args, 1), ctx);
+        AstNode *arg2 = get_arg(args, 1);
+        AstNode *t2 = check_expr(arg2, ctx);
         if (!is_error_type(t1) && !is_image(t1)) sema_error_type(call_node->loc, "1st argument must be Image", "Image", get_type_name(t1));
-        if (!is_error_type(t2) && !is_float(t2)) sema_error_type(call_node->loc, "strength must be Float", "Float", get_type_name(t2));
+        if (!is_error_type(t2)) {
+            if (!can_implicitly_convert(t2, get_type_float())) {
+                sema_error_type(call_node->loc, "strength must be Float", "Float", get_type_name(t2));
+            } else if (!types_match(t2, get_type_float())) {
+                args->next->node = ast_create_cast(get_type_float(), arg2, arg2->loc);
+            }
+        }
         return get_type_image();
     }
 
@@ -297,6 +395,22 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         }
         if (!is_error_type(lo_type) && !is_numeric(lo_type)) sema_error_type(call_node->loc, "clamp() 'lo' must be numeric", "Float", get_type_name(lo_type));
         if (!is_error_type(hi_type) && !is_numeric(hi_type)) sema_error_type(call_node->loc, "clamp() 'hi' must be numeric", "Float", get_type_name(hi_type));
+
+        if (is_int(val_type)) {
+            if (is_float(lo_type)) {
+                args->next->node = ast_create_cast(get_type_int(), args->next->node, args->next->node->loc);
+            }
+            if (is_float(hi_type)) {
+                args->next->next->node = ast_create_cast(get_type_int(), args->next->next->node, args->next->next->node->loc);
+            }
+        } else if (is_float(val_type) || is_image(val_type) || is_pixel(val_type)) {
+            if (is_int(lo_type)) {
+                args->next->node = ast_create_cast(get_type_float(), args->next->node, args->next->node->loc);
+            }
+            if (is_int(hi_type)) {
+                args->next->next->node = ast_create_cast(get_type_float(), args->next->next->node, args->next->next->node->loc);
+            }
+        }
 
         return val_type;
     }
@@ -457,13 +571,25 @@ AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_ex
             return get_type_error();
         }
 
-        // Verify each element in the row is a number
+        // Verify each element in the row is a numeric constant
         while (cols != NULL) {
             AstNode *elem = cols->node;
             AstNode *elem_type = check_expr(elem, ctx);
             if (!is_error_type(elem_type) && !is_numeric(elem_type)) {
                 sema_error_type(elem->loc, "Kernel coefficients must be numeric (Int or Float)",
                                 "Float", get_type_name(elem_type));
+            } else {
+                bool is_constant_lit = (elem->kind == AST_LITERAL_INT || elem->kind == AST_LITERAL_FLOAT);
+                if (!is_constant_lit && elem->kind == AST_UNARY_EXPR &&
+                    elem->as.unary_expr.op == UNOP_NEG) {
+                    AstNode *opnd = elem->as.unary_expr.operand;
+                    if (opnd && (opnd->kind == AST_LITERAL_INT || opnd->kind == AST_LITERAL_FLOAT)) {
+                        is_constant_lit = true;
+                    }
+                }
+                if (!is_constant_lit) {
+                    sema_error(elem->loc, "Kernel coefficients must be compile-time numeric constants");
+                }
             }
             cols = cols->next;
         }
@@ -478,4 +604,3 @@ AstNode *check_kernel_constructor(AstNode *kernel_node, ExprCheckerFunc check_ex
 
     return get_type_kernel();
 }
-
