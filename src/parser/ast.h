@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 extern int syntax_error_count;
 extern int lexical_error_count;
@@ -259,7 +260,7 @@ typedef struct {
     AstNode *operand;
 } AstUnaryExpr;
 
-typedef struct { int value; } AstLiteralInt;
+typedef struct { int64_t value; } AstLiteralInt;
 typedef struct { double value; } AstLiteralFloat;
 typedef struct { char *value; } AstLiteralString;
 typedef struct { bool value; } AstLiteralBool;
@@ -352,7 +353,7 @@ AstNode *ast_create_call_custom(char *name, AstNodeList *args, SourceLoc loc);
 AstNode *ast_create_call_builtin(CallKind kind, AstNodeList *args, SourceLoc loc);
 AstNode *ast_create_binary_expr(BinaryOp op, AstNode *left, AstNode *right, SourceLoc loc);
 AstNode *ast_create_unary_expr(UnaryOp op, AstNode *operand, SourceLoc loc);
-AstNode *ast_create_literal_int(int value, SourceLoc loc);
+AstNode *ast_create_literal_int(int64_t value, SourceLoc loc);
 AstNode *ast_create_literal_float(double value, SourceLoc loc);
 AstNode *ast_create_literal_string(char *value, SourceLoc loc);
 AstNode *ast_create_literal_bool(bool value, SourceLoc loc);

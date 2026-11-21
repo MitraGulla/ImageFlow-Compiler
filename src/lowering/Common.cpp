@@ -38,6 +38,11 @@ void configureImageFlowTypeConverter(TypeConverter &typeConverter) {
     return getPixelVectorType(type.getContext());
   });
 
+  typeConverter.addConversion([](KernelType type) {
+    auto f32Type = Float32Type::get(type.getContext());
+    return MemRefType::get({ShapedType::kDynamic, ShapedType::kDynamic}, f32Type);
+  });
+
   typeConverter.addConversion([&typeConverter](MemRefType type) -> std::optional<Type> {
     Type elemType = typeConverter.convertType(type.getElementType());
     if (!elemType)
@@ -48,13 +53,13 @@ void configureImageFlowTypeConverter(TypeConverter &typeConverter) {
   typeConverter.addTargetMaterialization(
       [](OpBuilder &builder, Type resultType, ValueRange inputs, Location loc) -> Value {
         if (inputs.size() != 1) return nullptr;
-        return inputs[0];
+        return builder.create<UnrealizedConversionCastOp>(loc, resultType, inputs[0]).getResult(0);
       });
 
   typeConverter.addSourceMaterialization(
       [](OpBuilder &builder, Type resultType, ValueRange inputs, Location loc) -> Value {
         if (inputs.size() != 1) return nullptr;
-        return inputs[0];
+        return builder.create<UnrealizedConversionCastOp>(loc, resultType, inputs[0]).getResult(0);
       });
 }
 

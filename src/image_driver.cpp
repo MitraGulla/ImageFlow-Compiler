@@ -17,6 +17,7 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Program.h"
 
 extern "C" {
 #include "parser/ast.h"
@@ -36,7 +37,7 @@ extern AstNode *imageflow_ast_root;
 
 #include "mlir/MLIRGen/MLIRGen.h"
 #include "Passes.h"
-#include "OptLogger.h"
+#include "opt_logger.h"
 #include "lowering/Common.h"
 #include "MidLevelPasses.h"
 #include "mlir/Conversion/SCFToControlFlow/SCFToControlFlow.h"
@@ -103,10 +104,17 @@ static std::string findLLCExecutable() {
     std::string path = std::string(env) + "/bin/llc";
     if (access(path.c_str(), X_OK) == 0) return path;
   }
-  if (access("/home/mitra-gulla/llvm-project-hackathon/build/bin/llc", X_OK) == 0)
-    return "/home/mitra-gulla/llvm-project-hackathon/build/bin/llc";
-  if (access("/home/mitra-gulla/llvm-project/build/bin/llc", X_OK) == 0)
-    return "/home/mitra-gulla/llvm-project/build/bin/llc";
+#ifdef LLVM_BUILD_DIR
+  std::string compiledLLVM = std::string(LLVM_BUILD_DIR) + "/bin/llc";
+  if (access(compiledLLVM.c_str(), X_OK) == 0) return compiledLLVM;
+#endif
+  if (const char *home = getenv("HOME")) {
+    std::string candidate = std::string(home) + "/llvm-project/build/bin/llc";
+    if (access(candidate.c_str(), X_OK) == 0) return candidate;
+  }
+  if (auto path = llvm::sys::findProgramByName("llc")) {
+    return path.get();
+  }
   return "llc";
 }
 

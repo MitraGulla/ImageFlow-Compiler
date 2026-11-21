@@ -4,6 +4,7 @@ bin/
 *.o
 *.exe
 *_driver
+*.inc
 
 
 # Python cache (if any)
