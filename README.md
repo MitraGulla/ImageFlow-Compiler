@@ -27,11 +27,16 @@ sudo apt-get install -y build-essential clang bison flex libstb-dev
 
 ## Build
 
-To compile the drivers:
-
+To compile all drivers:
 ```bash
 make
 ```
+
+If your `llvm-project` is in a custom location, provide its path:
+```bash
+make LLVM_PROJECT=/path/to/llvm-project
+```
+*(or set `LLVM_PROJECT = /path/to/llvm-project` in `Makefile`)*
 
 This builds the executables in `build/`:
 - `build/image_driver`: Full compiler driver for MLIR generation, optimization, and binary compilation.
