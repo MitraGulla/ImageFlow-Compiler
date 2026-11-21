@@ -208,7 +208,7 @@ AstNode *ast_create_unary_expr(UnaryOp op, AstNode *operand, SourceLoc loc) {
     return node;
 }
 
-AstNode *ast_create_literal_int(int value, SourceLoc loc) {
+AstNode *ast_create_literal_int(int64_t value, SourceLoc loc) {
     AstNode *node = allocate_node(AST_LITERAL_INT, loc);
     node->as.literal_int.value = value;
     return node;
@@ -698,8 +698,8 @@ void ast_print(const AstNode *node, int indent) {
             break;
         }
         case AST_LITERAL_INT: {
-            printf("LiteralInt: %d (line %d, col %d)\n", 
-                   node->as.literal_int.value, node->loc.first_line, node->loc.first_column);
+            printf("LiteralInt: %ld (line %d, col %d)\n", 
+                   (long)node->as.literal_int.value, node->loc.first_line, node->loc.first_column);
             break;
         }
         case AST_LITERAL_FLOAT: {

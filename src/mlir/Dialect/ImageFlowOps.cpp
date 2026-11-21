@@ -5,7 +5,7 @@
 namespace mlir {
 namespace imageflow {
 
-static LogicalResult verifyArithmeticOp(Operation *op, Type lhs, Type rhs, Type res){
+static LogicalResult verifyArithmeticOp(Operation *op, Type lhs, Type rhs, Type res) {
   bool lhsIsImg = llvm::isa<ImageType>(lhs);
   bool rhsIsImg = llvm::isa<ImageType>(rhs);
   bool lhsIsPx  = llvm::isa<PixelType>(lhs);
@@ -43,7 +43,7 @@ static LogicalResult verifyArithmeticOp(Operation *op, Type lhs, Type rhs, Type 
   return success();
 }
 
-static LogicalResult verifyBitwiseOp(Operation *op, Type lhs, Type rhs, Type res){
+static LogicalResult verifyBitwiseOp(Operation *op, Type lhs, Type rhs, Type res) {
   bool lhsIsImg = llvm::isa<ImageType>(lhs);
   bool rhsIsImg = llvm::isa<ImageType>(rhs);
   bool lhsIsPx  = llvm::isa<PixelType>(lhs);
@@ -72,8 +72,9 @@ static LogicalResult verifyBitwiseOp(Operation *op, Type lhs, Type rhs, Type res
   if (!validPair)
     return op->emitOpError("invalid operand combination for domain bitwise operation");
 
-
-  if (lhsIsImg || rhsIsImg){
+  // Result type check: If Image is present on either side then result must be Image
+  // else result must be Pixel
+  if (lhsIsImg || rhsIsImg) {
     if (!llvm::isa<ImageType>(res))
       return op->emitOpError("result type must be !imageflow.image");
   } else {
@@ -84,32 +85,68 @@ static LogicalResult verifyBitwiseOp(Operation *op, Type lhs, Type rhs, Type res
   return success();
 }
 
-LogicalResult AddOp::verify(){
+LogicalResult AddOp::verify() {
   return verifyArithmeticOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult SubOp::verify(){
+LogicalResult SubOp::verify() {
   return verifyArithmeticOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult MulOp::verify(){
+LogicalResult MulOp::verify() {
   return verifyArithmeticOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult DivOp::verify(){
+LogicalResult DivOp::verify() {
   return verifyArithmeticOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult AndOp::verify(){
+LogicalResult AndOp::verify() {
   return verifyBitwiseOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult OrOp::verify(){
+LogicalResult OrOp::verify() {
   return verifyBitwiseOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
 }
 
-LogicalResult XOrOp::verify(){
+LogicalResult XOrOp::verify() {
   return verifyBitwiseOp(*this, getLhs().getType(), getRhs().getType(), getResult().getType());
+}
+
+LogicalResult FuseOp::verify() {
+  if (getBody().empty())
+    return emitOpError("fuse body cannot be empty");
+  Block &bodyBlock = getBody().front();
+  for (Operation &op : bodyBlock.without_terminator()) {
+    if (isa<SobelOp, PrewittOp, SharpenOp, LaplacianOp, BlurOp, GaussianBlurOp, ConvolveOp, MedianFilterOp>(&op)) {
+      llvm::SmallVector<Value, 4> worklist = {op.getOperand(0)};
+      llvm::DenseSet<Value> visited;
+      while (!worklist.empty()) {
+        Value curr = worklist.pop_back_val();
+        if (!visited.insert(curr).second) continue;
+        if (auto bArg = dyn_cast<BlockArgument>(curr)) {
+          if (bArg.getOwner() != &bodyBlock)
+            return emitOpError("stencil consumes block argument from outer block");
+          continue;
+        }
+        Operation *defOp = curr.getDefiningOp();
+        if (!defOp || defOp->getBlock() != &bodyBlock)
+          continue;
+        if (isa<MapOp>(defOp))
+          return emitOpError("stencil cannot consume output of map inside fuse");
+        if (isa<SobelOp, PrewittOp, SharpenOp, LaplacianOp, BlurOp, GaussianBlurOp, ConvolveOp, MedianFilterOp>(defOp))
+          return emitOpError("stencil cannot consume output of another stencil inside fuse");
+        if (!isa<AddOp, SubOp, MulOp, DivOp, ClampOp, ThresholdOp, GrayscaleOp, AndOp, OrOp, XOrOp,
+                 PixelRGBOp, PixelGrayOp, PixelRGBFOp, PixelGrayFOp>(defOp)) {
+          return emitOpError("stencil consumes unsupported in-block operation inside fuse");
+        }
+        for (Value operand : defOp->getOperands()) {
+          worklist.push_back(operand);
+        }
+      }
+    }
+  }
+  return success();
 }
 
 }

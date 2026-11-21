@@ -315,7 +315,16 @@ BOOLEAN     true|false
 }
 {INTEGER}  {
     update_position(); 
-    yylval.int_val = atoi(yytext);
+    char *endptr = NULL;
+    errno = 0;
+    long long val = strtoll(yytext, &endptr, 10);
+    if (errno == ERANGE || val > 2147483648LL) {
+        lexical_error_count++;
+        fprintf(stderr, "Lexical error at line %d, column %d: integer literal '%s' out of range\n", token_line, token_column, yytext);
+        yylval.int_val = 0;
+    } else {
+        yylval.int_val = val;
+    }
     print_match(INT_CONSTANT, yytext);
     return INT_CONSTANT;
 }

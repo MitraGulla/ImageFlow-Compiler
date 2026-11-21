@@ -116,7 +116,7 @@ struct LowerImageFlowToStdPass : public mlir::PassWrapper<LowerImageFlowToStdPas
     return "Lower ImageFlow dialect operations and types to standard MLIR dialects";
   }
 
-   void getDependentDialects(DialectRegistry &registry) const override {
+  void getDependentDialects(DialectRegistry &registry) const override {
     registry.insert<memref::MemRefDialect,
                     scf::SCFDialect,
                     arith::ArithDialect,

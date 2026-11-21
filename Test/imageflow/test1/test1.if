@@ -1,0 +1,61 @@
+// Helper function to apply a filter based on a boolean condition
+func apply_filter(Image img, Bool do_blur) -> Image {
+    Image result = img;
+    if (do_blur) {
+        result = blur(img, 5);
+    } else {
+        result = sharpen(img, 2.0);
+    }
+    return result;
+}
+
+func main() -> Void {
+    // Load input image from disk
+    Image img = load("image.png");
+
+    // Array holding crop coordinates: [x, y, width, height]
+    Array<Int> box = [100, 100, 300, 300];
+
+    // Blur filter to smooth the image
+    Image blurred = blur(img, 15);
+
+    // Sharpen filter to enhance edges
+    Image sharp = sharpen(img, 2.0);
+
+    // Grayscale conversion
+    Image gray = grayscale(img);
+
+    // Sobel edge detection in both directions
+    Image edges = sobel(img, BOTH);
+
+    // Thresholding to create a binary black and white image
+    Image binary = threshold(gray, 128);
+
+    // Crop a rectangular region of interest
+    Image cropped = crop(img, box[0], box[1], box[2], box[3]);
+
+    // Rotate image by 90 degrees
+    Image rotated = rotate(cropped, 90);
+
+    // Flip image horizontally
+    Image flipped = flip(rotated, HORIZONTAL);
+
+    // Draw a solid red box using direct 2D pixel access
+    Pixel red = RGB(255, 0, 0);
+    
+
+    // Call user-defined function with conditional logic
+    Image filtered = apply_filter(img, true);
+
+    // Save all output images
+    save(blurred, "out_blur.png");
+    save(sharp, "out_sharpen.png");
+    save(gray, "out_gray.png");
+    save(edges, "out_edges.png");
+    save(binary, "out_binary.png");
+    save(cropped, "out_crop.png");
+    save(flipped, "out_flip.png");
+    save(filtered, "out_filter.png");
+
+    return;
+}

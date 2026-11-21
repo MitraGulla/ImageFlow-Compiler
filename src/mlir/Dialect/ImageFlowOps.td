@@ -50,8 +50,8 @@ def ImageFlow_GrayscaleOp : ImageFlow_Op<"grayscale", [Pure]> {
       %gray = imageflow.grayscale %img : !imageflow.image -> !imageflow.image
   }];
 
-  let arguments = (ins ImageFlow_ImageType:$input);
-  let results = (outs ImageFlow_ImageType:$result);
+  let arguments = (ins AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
 }
@@ -66,10 +66,10 @@ def ImageFlow_ThresholdOp : ImageFlow_Op<"threshold", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     I32:$threshold
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $threshold attr-dict `:` functional-type(operands, results)";
 }
@@ -124,11 +124,11 @@ def ImageFlow_BlurOp : ImageFlow_Op<"blur", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     I32:$kernel_size,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $kernel_size (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
@@ -143,12 +143,12 @@ def ImageFlow_GaussianBlurOp : ImageFlow_Op<"gaussian_blur", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     I32:$kernel_size,
     F32:$sigma,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $kernel_size `,` $sigma (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
@@ -163,10 +163,10 @@ def ImageFlow_SharpenOp : ImageFlow_Op<"sharpen", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     F32:$strength
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $strength attr-dict `:` functional-type(operands, results)";
 }
@@ -181,11 +181,11 @@ def ImageFlow_MedianFilterOp : ImageFlow_Op<"median_filter", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     I32:$kernel_size,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $kernel_size (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
@@ -200,13 +200,13 @@ def ImageFlow_SobelOp : ImageFlow_Op<"sobel", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     StrAttr:$direction,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
-  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` type($input) `->` type($result)";
+  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
 
 def ImageFlow_PrewittOp : ImageFlow_Op<"prewitt", [Pure]> {
@@ -219,32 +219,31 @@ def ImageFlow_PrewittOp : ImageFlow_Op<"prewitt", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     StrAttr:$direction,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
-  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` type($input) `->` type($result)";
+  let assemblyFormat = "$input `,` $direction (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
 
 def ImageFlow_LaplacianOp : ImageFlow_Op<"laplacian", [Pure]> {
   let summary = "Laplacian edge filter";
   let description = [{
-    Applies a second-derivative Laplacian filter of size k x k.
+    Applies a second-derivative Laplacian filter.
 
     Example:
-      %lap = imageflow.laplacian %img, %k : (!imageflow.image, i32) -> !imageflow.image
+      %lap = imageflow.laplacian %img : (!imageflow.image) -> !imageflow.image
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
-    I32:$kernel_size,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
-  let assemblyFormat = "$input `,` $kernel_size (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
+  let assemblyFormat = "$input (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
 
 def ImageFlow_ConvolveOp : ImageFlow_Op<"convolve", [Pure]> {
@@ -257,11 +256,11 @@ def ImageFlow_ConvolveOp : ImageFlow_Op<"convolve", [Pure]> {
   }];
 
   let arguments = (ins
-    ImageFlow_ImageType:$input,
+    AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$input,
     ImageFlow_KernelType:$kernel,
     DefaultValuedStrAttr<StrAttr, "edge">:$boundary
   );
-  let results = (outs ImageFlow_ImageType:$result);
+  let results = (outs AnyTypeOf<[ImageFlow_ImageType, ImageFlow_PixelType]>:$result);
 
   let assemblyFormat = "$input `,` $kernel (`boundary` `=` $boundary^)? attr-dict `:` functional-type(operands, results)";
 }
@@ -441,6 +440,34 @@ def ImageFlow_PixelGrayFOp : ImageFlow_Op<"pixel_grayf", [Pure]> {
   let assemblyFormat = "$val attr-dict `:` functional-type(operands, results)";
 }
 
+def ImageFlow_PixelExtractOp : ImageFlow_Op<"pixel_extract", [Pure]> {
+  let summary = "Extract a channel from a Pixel as Float";
+  let description = [{
+    Extracts the red (0), green (1), or blue (2) channel value from a pixel as a float.
+
+    Example:
+      %val = imageflow.pixel_extract %pixel, %ch : (!imageflow.pixel, index) -> f32
+  }];
+
+  let arguments = (ins ImageFlow_PixelType:$pixel, Index:$channel);
+  let results = (outs F32:$result);
+  let assemblyFormat = "$pixel `,` $channel attr-dict `:` functional-type(operands, results)";
+}
+
+def ImageFlow_PixelInsertOp : ImageFlow_Op<"pixel_insert", [Pure]> {
+  let summary = "Insert a Float value into a channel of a Pixel";
+  let description = [{
+    Inserts a float value into the specified channel (0, 1, or 2) of a pixel and returns the updated pixel.
+
+    Example:
+      %new_px = imageflow.pixel_insert %pixel, %val, %ch : (!imageflow.pixel, f32, index) -> !imageflow.pixel
+  }];
+
+  let arguments = (ins ImageFlow_PixelType:$pixel, F32:$value, Index:$channel);
+  let results = (outs ImageFlow_PixelType:$result);
+  let assemblyFormat = "$pixel `,` $value `,` $channel attr-dict `:` functional-type(operands, results)";
+}
+
 // Arithmetic operations on images, pixels and scalars
 
 def ImageFlow_AddOp : ImageFlow_Op<"add", [Pure]> {
@@ -562,6 +589,39 @@ def ImageFlow_WritePixelOp : ImageFlow_Op<"write_pixel", [MemoryEffects<[MemWrit
 
   let arguments = (ins ImageFlow_ImageType:$image, Index:$row, Index:$col, ImageFlow_PixelType:$pixel);
   let assemblyFormat = "$image `,` $row `,` $col `,` $pixel attr-dict `:` type($image) `,` type($row) `,` type($col) `,` type($pixel)";
+}
+
+def ImageFlow_CopyOp : ImageFlow_Op<"copy", [Pure]> {
+  let summary = "Create a distinct copy of an image buffer";
+  let description = [{
+    Allocates a new image buffer with identical dimensions and copies the pixel contents.
+  }];
+
+  let arguments = (ins ImageFlow_ImageType:$input);
+  let results = (outs ImageFlow_ImageType:$result);
+  let assemblyFormat = "$input attr-dict `:` functional-type(operands, results)";
+}
+
+// Pipeline fusion operations
+
+def ImageFlow_YieldOp : ImageFlow_Op<"yield", [Terminator, Pure]> {
+  let summary = "Yield a pixel value from a fused region";
+  let arguments = (ins AnyType:$value);
+  let assemblyFormat = "$value attr-dict `:` type($value)";
+}
+
+def ImageFlow_FuseOp : ImageFlow_Op<"fuse", [Pure]> {
+  let summary = "Fused image pipeline operation";
+  let description = [{
+    Fuses a pipeline of per-pixel operations into a single kernel over input image(s).
+  }];
+
+  let arguments = (ins Variadic<ImageFlow_ImageType>:$inputs);
+  let results = (outs ImageFlow_ImageType:$result);
+  let regions = (region SizedRegion<1>:$body);
+
+  let hasVerifier = 1;
+  let assemblyFormat = "`(` $inputs `)` $body attr-dict `:` functional-type($inputs, results)";
 }
 
 #endif

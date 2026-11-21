@@ -1,5 +1,5 @@
 #include "Passes.h"
-#include "OptLogger.h"
+#include "opt_logger.h"
 #include "mlir/Dialect/ImageFlowOps.h"
 #include "mlir/Dialect/ImageFlowDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"

@@ -3,7 +3,7 @@
 
 include "mlir/IR/OpBase.td"
 include "mlir/IR/AttrTypeBase.td"
-include "mlir/IR/BuiltinTypesInterfaces.td"
+include "mlir/IR/BuiltinTypeInterfaces.td"
 
 def ImageFlow_Dialect : Dialect {
   let name = "imageflow";
@@ -17,20 +17,19 @@ def ImageFlow_Dialect : Dialect {
 }
 
 
-
-class ImageFlow_Type<string name, string keyword> : TypeDef<ImageFlow_Dialect, name> {
+class ImageFlow_Type<string name, string keyword, list<Trait> traits = []> : TypeDef<ImageFlow_Dialect, name, traits> {
   let mnemonic = keyword;
 }
 
-def ImageFlow_ImageType : ImageFlow_Type<"Image", "image"> {
+def ImageFlow_ImageType : ImageFlow_Type<"Image", "image", [MemRefElementTypeInterface]> {
   let summary = "ImageFlow 2D/3D image buffer";
 }
 
-def ImageFlow_PixelType : ImageFlow_Type<"Pixel", "pixel"> {
+def ImageFlow_PixelType : ImageFlow_Type<"Pixel", "pixel", [MemRefElementTypeInterface]> {
   let summary = "ImageFlow pixel representation";
 }
 
-def ImageFlow_KernelType : ImageFlow_Type<"Kernel", "kernel"> {
+def ImageFlow_KernelType : ImageFlow_Type<"Kernel", "kernel", [MemRefElementTypeInterface]> {
   let summary = "ImageFlow convolution kernel";
 }
 

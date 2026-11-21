@@ -1,0 +1,41 @@
+// Demonstration of ImageFlow MLIR optimization passes
+func main() -> Void {
+    // Load input image from disk
+    Image img = load("image.png");
+
+    // Pass 1: Reorders grayscale before blur to blur 1 channel instead of 3
+    Image gray_blur = grayscale(blur(img, 5));
+
+    // Pass 1: Eliminates sharpen with 0 strength and identity math (+ 0, * 1)
+    Image clean = sharpen((img * 1.0) + 0.0, 0.0);
+
+    // Pass 1: Merges two clamps into [30, 210] and folds 1.2 * 1.5 into 1.8
+    Image tuned = clamp(clamp((clean * 1.2) * 1.5, 10.0, 240.0), 30.0, 210.0);
+
+    // Pass 2: Moves crop before blur so blur runs only on the 200x200 crop area
+    Image cropped_blur = crop(blur(img, 7), 50, 50, 200, 200);
+
+    // Pass 2: Merges two consecutive crops into a single combined crop
+    Image c1 = crop(img, 20, 20, 400, 400);
+    Image c2 = crop(c1, 30, 30, 200, 200);
+
+    // Pass 2: Merges two 90-degree rotations into one 180-degree rotation
+    Image r1 = rotate(img, 90);
+    Image r2 = rotate(r1, 90);
+
+    // Pass 3: Fuses multiply, add, and clamp into a single loop without extra memory
+    Image high_contrast = clamp((r2 * 1.3) + 15.0, 0.0, 255.0);
+
+    // Binary thresholding
+    Image binary = threshold(high_contrast, 130);
+
+    // Save all output images
+    save(gray_blur, "test2_gray_blur.png");
+    save(tuned, "test2_tuned.png");
+    save(cropped_blur, "test2_cropped_blur.png");
+    save(c2, "test2_crop_merged.png");
+    save(high_contrast, "test2_contrast.png");
+    save(binary, "test2_thresh.png");
+
+    return;
+}

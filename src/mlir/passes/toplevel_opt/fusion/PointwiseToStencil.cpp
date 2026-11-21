@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "OptLogger.h"
+#include "opt_logger.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/IRMapping.h"
 
