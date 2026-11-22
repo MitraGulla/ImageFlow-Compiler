@@ -149,55 +149,41 @@ struct PointwiseToStencilFusePattern : public OpRewritePattern<FuseOp> {
 
     Block &body = fuseOp.getBody().front();
 
-    // Find the stencil operation inside this loop
-    Operation *innerStencilOp = nullptr;
-    for (Operation &innerOp : body) {
-      if (isStencilOp(&innerOp)) {
-        innerStencilOp = &innerOp;
-        break;
-      }
-    }
-    if (!innerStencilOp)
-      return failure();
-
-    auto k = getStencilKernelSize(innerStencilOp);
-    if (!k.has_value())
-      return failure();
-
     for (auto it : llvm::enumerate(fuseOp.getInputs())) {
       size_t idx = it.index();
       Value oldPixelArg = body.getArgument(idx);
 
-      // Check if this input feeds the stencil operation
-      bool reaches = (innerStencilOp->getOperand(0) == oldPixelArg);
-      if (!reaches) {
-        Operation *def = innerStencilOp->getOperand(0).getDefiningOp();
-        while (def && def->getBlock() == &body) {
-          if (llvm::is_contained(def->getOperands(), oldPixelArg)) {
-            reaches = true;
-            break;
-          }
-          if (def->getNumOperands() == 0)
-            break;
-          def = def->getOperand(0).getDefiningOp();
-        }
-      }
-      if (!reaches)
+      // Collect all stencil operations transitively fed by this input (works for LHS/RHS & multi-stencil)
+      llvm::SmallVector<Operation *, 4> reachedStencils;
+      collectReachedStencils(body, oldPixelArg, reachedStencils);
+      if (reachedStencils.empty())
         continue;
 
       Operation *producer = it.value().getDefiningOp();
       if (!producer || !isCheapPointwiseOp(producer) || !isImageOp(producer))
         continue;
 
-      // Limit how many operations we recompute inside the filter
-      int64_t numPreOps = 0;
-      for (Operation &op : body) {
-        if (&op == innerStencilOp)
+      // Verify recomputation cost budget across every reached stencil
+      bool exceedsBudget = false;
+      for (Operation *stOp : reachedStencils) {
+        auto k = getStencilKernelSize(stOp);
+        if (!k.has_value()) {
+          exceedsBudget = true;
           break;
-        if (isPointwiseOp(&op))
-          numPreOps++;
+        }
+        int64_t numPreOps = 0;
+        for (Operation &op : body.without_terminator()) {
+          if (&op == stOp)
+            break;
+          if (isPointwiseOp(&op))
+            numPreOps++;
+        }
+        if (k.value() * k.value() * (numPreOps + 1) > 64) {
+          exceedsBudget = true;
+          break;
+        }
       }
-      if (k.value() * k.value() * (numPreOps + 1) > 64)
+      if (exceedsBudget)
         continue;
 
       // Make sure the producer has no other external uses

@@ -103,18 +103,11 @@ struct StencilToPointwiseFusePattern : public OpRewritePattern<FuseOp> {
         Location loc = fuseOp.getLoc();
         Block &body = fuseOp.getBody().front();
 
-        // Stencils cannot consume another stencil inside the same fuse block
-        bool bodyHasStencil = false;
-        for (Operation &op : body) {
-          if (isStencilOp(&op)) {
-            bodyHasStencil = true;
-            break;
-          }
-        }
-        if (bodyHasStencil)
-          continue;
-
         Value oldPixelArg = body.getArgument(idx);
+
+        // Stencils cannot feed another stencil inside the same fuse block
+        if (reachesStencil(body, oldPixelArg))
+          continue;
 
         // Put the filter operation at the start of the loop body
         OpBuilder::InsertionGuard guard(rewriter);

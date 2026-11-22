@@ -86,6 +86,34 @@ bool isCheapPointwiseOp(Operation *op) {
   return true;
 }
 
+void collectReachedStencils(Block &body, Value arg, llvm::SmallVectorImpl<Operation *> &out) {
+  llvm::SmallVector<Value, 8> worklist = {arg};
+  llvm::DenseSet<Value> visited;
+  llvm::DenseSet<Operation *> seenStencils;
+  while (!worklist.empty()) {
+    Value curr = worklist.pop_back_val();
+    if (!visited.insert(curr).second)
+      continue;
+    for (Operation *user : curr.getUsers()) {
+      if (user->getBlock() != &body)
+        continue;
+      if (isStencilOp(user)) {
+        if (seenStencils.insert(user).second)
+          out.push_back(user);
+      }
+      for (Value res : user->getResults()) {
+        worklist.push_back(res);
+      }
+    }
+  }
+}
+
+bool reachesStencil(Block &body, Value arg) {
+  llvm::SmallVector<Operation *, 4> stencils;
+  collectReachedStencils(body, arg, stencils);
+  return !stencils.empty();
+}
+
 // Clone an image operation into a pixel-level operation inside a fused block
 Value cloneOpAsPixel(OpBuilder &b, Location loc, Operation *op, const IRMapping &map) {
   auto pxType = PixelType::get(b.getContext());
@@ -136,27 +164,53 @@ struct FuseMergePattern : public OpRewritePattern<FuseOp> {
       Block &consumerBody = consumerFuse.getBody().front();
       Value consumerArg = consumerBody.getArgument(idx);
 
-      // Do not merge if both contain a stencil, or if consumer has stencil that consumes consumerArg
+      // Do not merge if producer and consumer both have stencils, or if consumerArg
+      // transitively reaches a stencil and producer contains non-cheap ops or blows cost budget
       bool producerHasStencil = false;
-      for (Operation &op : producerBody) {
-        if (isStencilOp(&op)) { producerHasStencil = true; break; }
+      bool producerAllCheapPointwise = true;
+      int64_t producerOps = 0;
+      for (Operation &op : producerBody.without_terminator()) {
+        if (isStencilOp(&op))
+          producerHasStencil = true;
+        if (!isCheapPointwiseOp(&op))
+          producerAllCheapPointwise = false;
+        producerOps++;
       }
       bool consumerHasStencil = false;
-      for (Operation &op : consumerBody) {
-        if (isStencilOp(&op)) { consumerHasStencil = true; break; }
+      for (Operation &op : consumerBody.without_terminator()) {
+        if (isStencilOp(&op)) {
+          consumerHasStencil = true;
+          break;
+        }
       }
       if (producerHasStencil && consumerHasStencil)
         continue;
 
-      bool stencilUsesArg = false;
-      for (Operation &op : consumerBody) {
-        if (isStencilOp(&op) && llvm::is_contained(op.getOperands(), consumerArg)) {
-          stencilUsesArg = true;
-          break;
+      llvm::SmallVector<Operation *, 4> reachedStencils;
+      collectReachedStencils(consumerBody, consumerArg, reachedStencils);
+      if (!reachedStencils.empty()) {
+        if (!producerAllCheapPointwise)
+          continue;
+        bool exceedsBudget = false;
+        for (Operation *stOp : reachedStencils) {
+          auto k = getStencilKernelSize(stOp);
+          if (!k.has_value()) {
+            exceedsBudget = true;
+            break;
+          }
+          int64_t existingPreOps = 0;
+          for (Operation &op : consumerBody.without_terminator()) {
+            if (&op == stOp) break;
+            if (isPointwiseOp(&op)) existingPreOps++;
+          }
+          if (k.value() * k.value() * (existingPreOps + producerOps) > 64) {
+            exceedsBudget = true;
+            break;
+          }
         }
+        if (exceedsBudget)
+          continue;
       }
-      if (stencilUsesArg)
-        continue;
 
       // Save uses of the consumer argument before inlining
       llvm::SmallVector<OpOperand *> oldUses;
