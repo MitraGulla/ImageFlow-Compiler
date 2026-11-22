@@ -121,7 +121,7 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
     AstNode *initExpr = varNode->as.var_decl.init_expr;
     AstNode *typeNode = varNode->as.var_decl.type;
 
-    if (is_int(typeNode) || is_float(typeNode) || is_bool(typeNode) || is_pixel(typeNode) || is_image(typeNode) || is_kernel(typeNode)) {
+    if (is_int(typeNode) || is_float(typeNode) || is_bool(typeNode) || is_pixel(typeNode) || is_image(typeNode) || is_kernel(typeNode) || is_string(typeNode)) {
       auto *varInfo = lookupVariable(varName);
       mlir::Type targetElemTy = convertType(typeNode);
       mlir::Value initVal = nullptr;
@@ -129,8 +129,12 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
         initVal = generateExpression(initExpr);
         if (!initVal) return mlir::failure();
         initVal = castType(varLoc, initVal, targetElemTy);
-      } 
-      else if (!is_pixel(typeNode) && !is_image(typeNode) && !is_kernel(typeNode)) {
+      } else if (is_string(typeNode)) {
+        initVal = generateEmptyString(varLoc);
+      } else if (is_pixel(typeNode)) {
+        auto c0 = builder.create<mlir::arith::ConstantIntOp>(varLoc, 0, 32);
+        initVal = builder.create<mlir::imageflow::PixelGrayOp>(varLoc, targetElemTy, c0);
+      } else if (!is_image(typeNode) && !is_kernel(typeNode)) {
         if (is_float(typeNode))
           initVal = builder.create<mlir::arith::ConstantOp>(varLoc, builder.getF32FloatAttr(0.0f));
         else if (is_int(typeNode))
@@ -149,17 +153,6 @@ mlir::LogicalResult MLIRGenImpl::generateInitGlobals(const llvm::SmallVectorImpl
         if (!arrVal) return mlir::failure();
         builder.create<mlir::memref::CopyOp>(varLoc, arrVal, varInfo->value);
       }
-    } 
-    else if (is_string(typeNode)) {
-      const char *s = "";
-      if (initExpr && initExpr->kind == AST_LITERAL_STRING && initExpr->as.literal_string.value) {
-        s = initExpr->as.literal_string.value;
-      }
-      auto *globalInfo = findGlobalVar(varName);
-      mlir::MemRefType strMemTy = globalInfo ? globalInfo->type : mlir::MemRefType::get({4096}, builder.getI8Type());
-      int64_t maxLen = strMemTy.getDimSize(0);
-      auto strSlot = builder.create<mlir::memref::GetGlobalOp>(varLoc, strMemTy, varName);
-      storeStringBytes(varLoc, strSlot, s, maxLen);
     }
   }
 
