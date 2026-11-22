@@ -40,6 +40,7 @@ extern AstNode *imageflow_ast_root;
 #include "opt_logger.h"
 #include "lowering/Common.h"
 #include "MidLevelPasses.h"
+#include "mlir/Conversion/AffineToStandard/AffineToStandard.h"
 #include "mlir/Conversion/SCFToControlFlow/SCFToControlFlow.h"
 #include "mlir/Conversion/ControlFlowToLLVM/ControlFlowToLLVM.h"
 #include "mlir/Conversion/VectorToLLVM/ConvertVectorToLLVMPass.h"
@@ -408,6 +409,7 @@ int main(int argc, char *argv[]) {
 
           // lowering to llvm dialect
           if (runEmitLLVM || runEmitLLVMIR || runCompile) {
+            pm.addPass(mlir::createLowerAffinePass());
             pm.addPass(mlir::createSCFToControlFlowPass());
             pm.addPass(mlir::createConvertVectorToLLVMPass());
             pm.addPass(mlir::createConvertMathToLLVMPass());
