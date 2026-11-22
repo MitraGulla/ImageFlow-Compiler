@@ -15,9 +15,7 @@ MLIR_DIR = src/mlir
 MLIR_GEN_DIR = src/mlir/MLIRGen
 MLIR_DIALECT_DIR = src/mlir/Dialect
 
-# -----------------------------------------------------------------------------
 # LLVM / MLIR Path Configuration
-# -----------------------------------------------------------------------------
 # Set your llvm-project path here (or leave empty to auto-detect):
 # Example: LLVM_PROJECT = /path/to/llvm-project
 LLVM_PROJECT ?= 
@@ -36,8 +34,8 @@ endif
 # LLVM source root (contains mlir/ and llvm/ source trees)
 LLVM_SRC ?= $(firstword $(if $(wildcard $(LLVM_INPUT)/mlir),$(LLVM_INPUT),) $(wildcard $(LLVM_BUILD)/..) $(LLVM_BUILD)/..)
 
-LLVM_CONFIG ?= $(LLVM_BUILD)/bin/llvm-config
-MLIR_TBLGEN ?= $(LLVM_BUILD)/bin/mlir-tblgen
+LLVM_CONFIG ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/llvm-config) $(shell which llvm-config 2>/dev/null))
+MLIR_TBLGEN ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/mlir-tblgen) $(shell which mlir-tblgen 2>/dev/null))
 
 ifeq ($(origin CXX),default)
 # Prefer clang++ matching the LLVM build directory first, then local or system clang++
@@ -46,12 +44,13 @@ endif
 
 MLIR_CXXFLAGS = -std=c++17 -fno-rtti -fno-exceptions -Wno-deprecated-declarations \
   -DLLVM_BUILD_DIR=\"$(LLVM_BUILD)\" \
+  -I$(BUILD_DIR) \
   -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include \
   -I$(LLVM_BUILD)/include -I$(LLVM_BUILD)/tools/mlir/include \
   -Isrc -I$(MLIR_DIR) -I$(MLIR_DIALECT_DIR) -I$(MLIR_GEN_DIR) \
   -I$(PASSES_DIR) -I$(TOPLEVEL_PASSES_DIR) -I$(TOPLEVEL_PASSES_DIR)/fusion -I$(MIDLEVEL_PASSES_DIR) \
   -I$(LOWERING_DIR) -I$(RUNTIME_DIR) \
-  -I$(PARSER_DIR) -I$(LEXER_DIR) -I$(SEMA_DIR) -I$(BUILD_DIR)
+  -I$(PARSER_DIR) -I$(LEXER_DIR) -I$(SEMA_DIR)
 
 PARSER_INPUT_DIR = Test/parser/input
 PARSER_OUTPUT_DIR = Test/parser/output
@@ -238,12 +237,12 @@ $(BUILD_DIR)/type_check.o: $(SEMA_DIR)/type_check.c $(SEMA_DIR)/type_check.h $(P
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # MLIR TableGen Includes
-DIALECT_INCS = $(MLIR_DIALECT_DIR)/ImageFlowDialect.h.inc \
-               $(MLIR_DIALECT_DIR)/ImageFlowDialect.cpp.inc \
-               $(MLIR_DIALECT_DIR)/ImageFlowTypes.h.inc \
-               $(MLIR_DIALECT_DIR)/ImageFlowTypes.cpp.inc \
-               $(MLIR_DIALECT_DIR)/ImageFlowOps.h.inc \
-               $(MLIR_DIALECT_DIR)/ImageFlowOps.cpp.inc
+DIALECT_INCS = $(BUILD_DIR)/ImageFlowDialect.h.inc \
+               $(BUILD_DIR)/ImageFlowDialect.cpp.inc \
+               $(BUILD_DIR)/ImageFlowTypes.h.inc \
+               $(BUILD_DIR)/ImageFlowTypes.cpp.inc \
+               $(BUILD_DIR)/ImageFlowOps.h.inc \
+               $(BUILD_DIR)/ImageFlowOps.cpp.inc
 
 $(MLIR_GEN_DIR)/MLIRGen.h: $(DIALECT_INCS)
 $(MLIR_DIALECT_DIR)/ImageFlowDialect.h: $(DIALECT_INCS)
@@ -256,24 +255,22 @@ $(BUILD_DIR)/mlir_main.o: $(MLIR_DIR)/mlir_main.cpp $(MLIR_GEN_DIR)/MLIRGen.h $(
 $(BUILD_DIR)/image_driver.o: src/image_driver.cpp $(MLIR_GEN_DIR)/MLIRGen.h $(PASSES_DIR)/opt_logger.h $(DIALECT_INCS) | $(BUILD_DIR)
 	$(CXX) $(MLIR_CXXFLAGS) -c $< -o $@
 
-MLIR_TBLGEN = $(LLVM_BUILD)/bin/mlir-tblgen
-
-$(MLIR_DIALECT_DIR)/ImageFlowDialect.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowDialect.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-dialect-decls -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
-$(MLIR_DIALECT_DIR)/ImageFlowDialect.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowDialect.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-dialect-defs -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
-$(MLIR_DIALECT_DIR)/ImageFlowTypes.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowTypes.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-typedef-decls -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
-$(MLIR_DIALECT_DIR)/ImageFlowTypes.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowTypes.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-typedef-defs -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
-$(MLIR_DIALECT_DIR)/ImageFlowOps.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowOps.td $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowOps.h.inc: $(MLIR_DIALECT_DIR)/ImageFlowOps.td $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-op-decls -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
-$(MLIR_DIALECT_DIR)/ImageFlowOps.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowOps.td $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | check_llvm
+$(BUILD_DIR)/ImageFlowOps.cpp.inc: $(MLIR_DIALECT_DIR)/ImageFlowOps.td $(MLIR_DIALECT_DIR)/ImageFlowDialect.td | $(BUILD_DIR) check_llvm
 	$(MLIR_TBLGEN) --gen-op-defs -I$(LLVM_SRC)/mlir/include -I$(LLVM_SRC)/llvm/include -I$(MLIR_DIALECT_DIR) $< -o $@
 
 $(BUILD_DIR)/ImageFlowDialect.o: $(MLIR_DIALECT_DIR)/ImageFlowDialect.cpp $(MLIR_DIALECT_DIR)/ImageFlowDialect.h $(DIALECT_INCS) | $(BUILD_DIR)
@@ -395,7 +392,7 @@ test_sema: $(BUILD_DIR)/sema_driver
 				$(SEMA_OUTPUT_DIR)/$${name}_parsed_out.txt \
 				$(SEMA_OUTPUT_DIR)/$${name}_sema_out.txt >/dev/null 2>&1; \
 			code=$$?; \
-			if expr "$$name" : "^err_" >/dev/null || expr "$$name" : "^invalid_" >/dev/null || [ "$$name" = "test_blur" ] || [ "$$name" = "test_kernel_type" ] || [ "$$name" = "test_modulo_float" ]; then \
+			if grep -q "EXPECT_ERROR" "$$file" || expr "$$name" : "^err_" >/dev/null || expr "$$name" : "^invalid_" >/dev/null; then \
 				if [ $$code -ne 0 ]; then \
 					passed=$$((passed + 1)); \
 				else \
@@ -562,6 +559,8 @@ clean:
 	rm -f $(PASSES_OUTPUT_DIR)/*.mlir
 	rm -f $(LOWERING_OUTPUT_DIR)/*.mlir
 	rm -f $(IMAGEFLOW_TEST_DIR)/*/*_app
+	rm -f $(IMAGEFLOW_TEST_DIR)/*/out_*.png $(IMAGEFLOW_TEST_DIR)/*/test2_*.png
+	rm -f $(IMAGEFLOW_TEST_DIR)/*/opt-log.txt
 	rm -f src/mlir/Dialect/*.inc
 
 .PHONY: all test test_parser test_sema test_mlir test_passes test_lowering test_e2e test_imageflow clean

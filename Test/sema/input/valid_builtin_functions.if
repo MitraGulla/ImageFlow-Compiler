@@ -20,7 +20,7 @@ func pipeline_test() -> Void {
     Image med = median_filter(sh, 3);
     Image sx = sobel(med, X);
     Image py = prewitt(sx, Y);
-    Image lp = laplacian(py, 3);
+    Image lp = laplacian(py);
     Image th = threshold(lp, 128);
     Kernel k = kernel([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]]);
     Image cv = convolve(th, k, REFLECT);
@@ -112,7 +112,7 @@ func geometry_test() -> Void {
 // testing builtin function blur, gaussian_blur, median_filter, laplacian, and threshold
 func filters_test() -> Void {
   Image a = load("a.png"); Image b = blur(a, 1); Image c = median_filter(b, 1);
-  Image d = laplacian(c, 1); Image e = gaussian_blur(d, 1, 0.5); Image f = threshold(e, 0);
+  Image d = laplacian(c); Image e = gaussian_blur(d, 1, 0.5); Image f = threshold(e, 0);
 }
 
 // testing builtin function load and save

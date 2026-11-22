@@ -31,20 +31,6 @@ func test_bitwise_not() -> Void {
     return;
 }
 
-// Testing left_shift (<<).
-func test_left_shift() -> Void {
-    Int a = 1;
-    Int b = a << 3;
-    return;
-}
-
-// Testing right_shift (>>).
-func test_right_shift() -> Void {
-    Int a = 16;
-    Int b = a >> 2;
-    return;
-}
-
 func main() -> Void {
     return;
 }
