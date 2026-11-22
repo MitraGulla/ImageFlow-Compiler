@@ -1,4 +1,4 @@
-// must have an odd number of rows and columns throws error on even dimensions
+// EXPECT_ERROR: must have an odd number of rows and columns throws error on even dimensions
 
 func main() -> Void {
     Kernel k = kernel([

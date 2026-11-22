@@ -1,3 +1,4 @@
+// EXPECT_ERROR: Invalid typecasts (e.g. Int to String, Float to Pixel, Array to Image)
 // Testing typecast
 
 // Testing int-to-Float cast.

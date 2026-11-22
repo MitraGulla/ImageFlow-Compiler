@@ -5,6 +5,7 @@ func evaluate_threshold(Int val, Int limit) -> Int {
     } else {
         return 0;
     }
+    return 0;
 }
 
 func find_first_even(Int start, Int max_val) -> Int {

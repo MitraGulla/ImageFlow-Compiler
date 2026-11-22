@@ -1,4 +1,4 @@
-// Floating-point modulo is not supported
+// EXPECT_ERROR: Floating-point modulo is not supported
 
 func main() -> Void {
     Float a = 10.5;

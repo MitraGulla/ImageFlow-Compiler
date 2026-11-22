@@ -1,4 +1,5 @@
-//Testing blur()
+// EXPECT_ERROR: Blur kernel size must be odd (even radius 4 is invalid)
+// Testing blur()
 
 func main() -> Void {
     Image img = load("photo.png");
