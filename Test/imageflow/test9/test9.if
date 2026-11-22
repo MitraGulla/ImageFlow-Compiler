@@ -1,0 +1,49 @@
+// Test 9: HDR Tone Mapping, Exposure Bracketing, Unsharp Masking & Pointwise Blending
+
+// Helper function for weighted linear interpolation blend between two images
+func blend_layers(Image bottom, Image top, Float alpha) -> Image {
+    Float inv_alpha = 1.0 - alpha;
+    Image blended = clamp((bottom * inv_alpha) + (top * alpha), 0.0, 255.0);
+    return blended;
+}
+
+// Custom pixel curve for shadow recovery
+func lift_shadows(Pixel p) -> Pixel {
+    Pixel lift = RGB(20, 20, 20);
+    return clamp((p * 1.2) + lift, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Image base = load("image.png");
+
+    // Synthesize exposure bracketed images: underexposed and overexposed
+    Image underexposed = clamp(base * 0.55, 0.0, 255.0);
+    Image overexposed = clamp((base * 1.5) + 35.0, 0.0, 255.0);
+
+    // Apply shadow recovery to underexposed layer
+    Image recovered_underexposed = map(underexposed, lift_shadows);
+
+    // High Dynamic Range composite: blend underexposed details with overexposed highlights
+    Image hdr_composite = blend_layers(recovered_underexposed, overexposed, 0.5);
+
+    // Classical unsharp masking algorithm:
+    // 1. Generate Gaussian smoothed low-pass base
+    Image smoothed = gaussian_blur(hdr_composite, 5, 1.5);
+
+    // 2. Compute high-pass mask = composite - smoothed
+    Image highpass_mask = clamp(hdr_composite - smoothed, 0.0, 255.0);
+
+    // 3. Re-combine high-pass edge details with composite: composite + 1.6 * highpass_mask
+    Image unsharp_result = clamp(hdr_composite + (highpass_mask * 1.6), 0.0, 255.0);
+
+    // Additional contrast curve
+    Image final_toned = clamp(unsharp_result * 1.1 - 10.0, 0.0, 255.0);
+
+    save(underexposed, "out_underexposed.png");
+    save(overexposed, "out_overexposed.png");
+    save(hdr_composite, "out_hdr_blend.png");
+    save(highpass_mask, "out_unsharp_mask.png");
+    save(final_toned, "out_unsharp_final.png");
+
+    return;
+}

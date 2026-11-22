@@ -1,0 +1,15 @@
+// Test 4: Optimization Passes - Stencil-to-Pointwise and Stencil-to-Stencil Fusion
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Stencil operation followed immediately by pointwise scalar arithmetic
+    Image blurred = blur(img, 3);
+    Image scaled = clamp((blurred * 1.2) + 10.0, 0.0, 255.0);
+
+    // Consecutive stencils subject to stencil fusion / buffer optimization
+    Image sharp = sharpen(scaled, 1.5);
+    Image smooth = gaussian_blur(sharp, 3, 1.0);
+
+    save(smooth, "out_stencil_fusion.png");
+    return;
+}

@@ -1,0 +1,49 @@
+// Test 7: Multi-Scale Spatial Transformations, Regions of Interest (ROI) and Resizing
+
+// Helper function returning transformed bounding coordinates in an Array
+func get_patch_coords(Int base_x, Int base_y) -> Array<Int> {
+    Array<Int> coords = [base_x + 10, base_y + 10, 180, 180];
+    return coords;
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Dynamic ROI extraction using Array<Int>
+    Array<Int> roi = get_patch_coords(30, 40);
+    Int x = roi[0];
+    Int y = roi[1];
+    Int w = roi[2];
+    Int h = roi[3];
+
+    // Crop primary patch and define region
+    Image cropped_patch = crop(img, x, y, w, h);
+    Image sub_region = region(img, x + 20, y + 20, 120, 120);
+
+    // Resizing operations: downscale and upscale
+    Image downscaled = resize(cropped_patch, 90, 90);
+    Image upscaled = resize(downscaled, 220, 220);
+
+    // Multi-angle rotation sequence: 90, 180, 270 degrees
+    Image rot90 = rotate(cropped_patch, 90);
+    Image rot180 = rotate(cropped_patch, 180);
+    Image rot270 = rotate(cropped_patch, 270);
+
+    // Directional flips: HORIZONTAL and VERTICAL
+    Image flip_h = flip(rot90, HORIZONTAL);
+    Image flip_v = flip(rot180, VERTICAL);
+
+    // Complex geometric combination: rotate, flip, and re-orient
+    Image combined_geom = flip(rotate(upscaled, 90), HORIZONTAL);
+
+    save(cropped_patch, "out_cropped.png");
+    save(sub_region, "out_region.png");
+    save(downscaled, "out_downscaled.png");
+    save(upscaled, "out_upscaled.png");
+    save(rot270, "out_rot270.png");
+    save(flip_h, "out_flip_h.png");
+    save(flip_v, "out_flip_v.png");
+    save(combined_geom, "out_combined_geom.png");
+
+    return;
+}

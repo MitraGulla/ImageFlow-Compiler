@@ -1,0 +1,14 @@
+// Test 4: MLIR generation for global pixel storage and tinting operations
+Pixel g_tint = RGB(10, 20, 30);
+
+func apply_tint(Pixel p) -> Pixel {
+    Pixel result = p + g_tint;
+    return result;
+}
+
+func main() -> Void {
+    Pixel px = RGB(100, 120, 140);
+    Pixel blended = apply_tint(px);
+    g_tint = RGB(50, 50, 50);
+    return;
+}

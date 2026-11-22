@@ -1,0 +1,92 @@
+// Test 10: Complete Full-Featured Production Vision Pipeline
+// Synthesizes all ImageFlow DSL features:
+// - Global state variables & mutations
+// - Multi-dimensional Array<Int> configuration lookups
+// - Custom 3x3 convolution kernels with boundary conditions
+// - Higher-order map() operations with custom pixel grading functions
+// - Multi-scale spatial transformations: crop, resize, rotate, flip
+// - Gradient edge filters (Sobel, Prewitt, Laplacian) and binary thresholding
+// - Control flow: nested for/while loops, break/continue, if/else if/else
+// - Image and Pixel arithmetic (+, -, *, /, clamp) and typecasting
+
+// Global pipeline configuration
+Int g_blur_size = 3;
+Float g_saturation_boost = 1.25;
+Pixel g_vignette_color = RGB(10, 10, 20);
+
+// Custom pixel shader: Color balance and channel saturation
+func grade_pixel(Pixel p) -> Pixel {
+    Pixel tinted = clamp(p + g_vignette_color, 0.0, 255.0);
+    return clamp(tinted * g_saturation_boost, 0.0, 255.0);
+}
+
+// Helper: Threshold and feature edge extraction with early branching
+func extract_feature_mask(Image src, Int sensitivity, Bool use_sobel) -> Image {
+    Image edges = src;
+    if (use_sobel) {
+        edges = sobel(src, BOTH, REFLECT);
+    } else {
+        edges = prewitt(src, BOTH, EDGE);
+    }
+    return threshold(edges, sensitivity);
+}
+
+func main() -> Void {
+    // 1. Image loading and Array-based ROI configuration
+    Image original = load("image.png");
+    Array<Int> crop_box = [30, 30, 320, 320];
+
+    // 2. Spatial cropping, resizing, and orientation
+    Image cropped = crop(original, crop_box[0], crop_box[1], crop_box[2], crop_box[3]);
+    Image scaled = resize(cropped, 240, 240);
+    Image oriented = flip(rotate(scaled, 180), HORIZONTAL);
+
+    // 3. Custom convolution filtering
+    Kernel ridge_kernel = kernel([[-1.0, -1.0, -1.0],
+                                  [-1.0,  8.0, -1.0],
+                                  [-1.0, -1.0, -1.0]]);
+    Image ridges = convolve(oriented, ridge_kernel, ZERO);
+
+    // 4. Pixel-level color grading through map()
+    Image graded = map(oriented, grade_pixel);
+
+    // 5. Iterative multi-pass smoothing loop with control flow
+    Image smoothed = graded;
+    for (Int pass = 0; pass < 5; pass = pass + 1) {
+        if (pass == 1) {
+            continue;
+        }
+        if (pass >= 3) {
+            break;
+        }
+        smoothed = gaussian_blur(smoothed, g_blur_size, 1.2);
+    }
+
+    // 6. Dual edge detection and binary thresholding
+    Image gray_smooth = grayscale(smoothed);
+    Image sobel_mask = extract_feature_mask(gray_smooth, 90, true);
+    Image prewitt_mask = extract_feature_mask(gray_smooth, 70, false);
+
+    // 7. Gradient combination using arithmetic
+    Image combined_mask = clamp((sobel_mask * 0.5) + (prewitt_mask * 0.5), 0.0, 255.0);
+
+    // 8. While loop for final sharpness tuning
+    Int iter = 0;
+    Image final_output = smoothed;
+    while (iter < 2) {
+        final_output = sharpen(final_output, 1.1);
+        iter = iter + 1;
+    }
+
+    // 9. Composite synthesis: overlay ridges onto graded output
+    final_output = clamp((final_output * 0.8) + (ridges * 0.2), 0.0, 255.0);
+
+    // 10. Multi-image output artifact generation
+    save(oriented, "out_oriented.png");
+    save(ridges, "out_ridges.png");
+    save(graded, "out_graded.png");
+    save(combined_mask, "out_mask.png");
+    save(final_output, "out_final_production.png");
+
+    return;
+}

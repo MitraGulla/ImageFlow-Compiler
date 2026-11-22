@@ -1,0 +1,20 @@
+// Test 5: Optimization Passes - Dead Code Elimination, No-op Pruning and Identity Operations
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Identity operations: addition with 0, multiplication by 1
+    Image id1 = (img + 0.0) * 1.0;
+
+    // Prune sharpen with 0 strength
+    Image id2 = sharpen(id1, 0.0);
+
+    // Consecutive identical flips cancel each other out: flip(flip(X)) -> X
+    Image flip1 = flip(id2, HORIZONTAL);
+    Image flip2 = flip(flip1, HORIZONTAL);
+
+    // Full 360 degree rotation simplifies to identity
+    Image rot_full = rotate(rotate(rotate(rotate(flip2, 90), 90), 90), 90);
+
+    save(rot_full, "out_identity_pruned.png");
+    return;
+}

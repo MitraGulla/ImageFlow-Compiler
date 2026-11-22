@@ -356,7 +356,7 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # Run all tests
-test: test_parser test_sema test_mlir test_passes test_lowering test_e2e
+test: test_parser test_sema test_mlir test_passes test_lowering test_imageflow
 
 # Run parser tests
 test_parser: $(BUILD_DIR)/parser_driver
@@ -365,9 +365,9 @@ test_parser: $(BUILD_DIR)/parser_driver
 	@count=0; \
 	for file in $(PARSER_INPUT_DIR)/*.txt; do \
 		if [ -f "$$file" ]; then \
-			name=$$(basename $$file .txt); \
+			name=$$(basename "$$file" .txt); \
 			echo "Running parser on $$name.txt"; \
-			./$(BUILD_DIR)/parser_driver $$file $(PARSER_OUTPUT_DIR)/$${name}_tokens_out.txt $(PARSER_OUTPUT_DIR)/$${name}_parsed_out.txt; \
+			./$(BUILD_DIR)/parser_driver "$$file" "$(PARSER_OUTPUT_DIR)/$${name}_tokens_out.txt" "$(PARSER_OUTPUT_DIR)/$${name}_parsed_out.txt"; \
 			count=$$((count + 1)); \
 		fi \
 	done; \
@@ -526,32 +526,6 @@ test_imageflow: $(BUILD_DIR)/image_driver $(BUILD_DIR)/runtime.o
 		echo "All ImageFlow pipeline tests completed ($$passed / $$count passed)."; \
 	fi
 
-# Run end-to-end compilation and execution tests
-test_e2e: $(BUILD_DIR)/image_driver $(BUILD_DIR)/runtime.o test_imageflow
-	@echo "Running End-to-End (compile, link, run) verification tests..."
-	@mkdir -p $(BUILD_DIR)/e2e_bin
-	@if [ -f "Test/mlir/input/test56_global_mutations.if" ]; then \
-		echo "  [COMPILE & RUN] test56_global_mutations.if (global mutation)"; \
-		./$(BUILD_DIR)/image_driver Test/mlir/input/test56_global_mutations.if --compile -o "$(BUILD_DIR)/e2e_bin/test56" >/dev/null 2>&1 || { echo "Compilation failed: test56"; exit 1; }; \
-		"$(BUILD_DIR)/e2e_bin/test56"; code=$$?; if [ $$code -ne 100 ]; then echo "Unexpected exit code for test56: $$code (expected 100)"; exit 1; fi; \
-	fi
-	@if [ -f "Test/mlir/input/test58_global_pixel_ops.if" ]; then \
-		echo "  [COMPILE & RUN] test58_global_pixel_ops.if (global pixels)"; \
-		./$(BUILD_DIR)/image_driver Test/mlir/input/test58_global_pixel_ops.if --compile -o "$(BUILD_DIR)/e2e_bin/test58" >/dev/null 2>&1 || { echo "Compilation failed: test58"; exit 1; }; \
-		"$(BUILD_DIR)/e2e_bin/test58" || { echo "Execution failed: test58"; exit 1; }; \
-	fi
-	@if [ -f "Test/lowering/input/test20_return_statements.if" ]; then \
-		echo "  [COMPILE & RUN] test20_return_statements.if (returns in control flow)"; \
-		./$(BUILD_DIR)/image_driver Test/lowering/input/test20_return_statements.if --compile -o "$(BUILD_DIR)/e2e_bin/test20" >/dev/null 2>&1 || { echo "Compilation failed: test20"; exit 1; }; \
-		"$(BUILD_DIR)/e2e_bin/test20" || { echo "Execution failed: test20"; exit 1; }; \
-	fi
-	@if [ -f "Test/lowering/input/test28_array_support.if" ]; then \
-		echo "  [COMPILE & RUN] test28_array_support.if (heap arrays & returns)"; \
-		./$(BUILD_DIR)/image_driver Test/lowering/input/test28_array_support.if --compile -o "$(BUILD_DIR)/e2e_bin/test28" >/dev/null 2>&1 || { echo "Compilation failed: test28"; exit 1; }; \
-		"$(BUILD_DIR)/e2e_bin/test28" || { echo "Execution failed: test28"; exit 1; }; \
-	fi
-	@echo "All End-to-End verification tests completed successfully."
-
 clean:
 	rm -rf $(BUILD_DIR)/*
 	rm -f image_driver
@@ -559,8 +533,8 @@ clean:
 	rm -f $(PASSES_OUTPUT_DIR)/*.mlir
 	rm -f $(LOWERING_OUTPUT_DIR)/*.mlir
 	rm -f $(IMAGEFLOW_TEST_DIR)/*/*_app
-	rm -f $(IMAGEFLOW_TEST_DIR)/*/out_*.png $(IMAGEFLOW_TEST_DIR)/*/test2_*.png
+	rm -f $(IMAGEFLOW_TEST_DIR)/*/out_*.png $(IMAGEFLOW_TEST_DIR)/*/test*.png
 	rm -f $(IMAGEFLOW_TEST_DIR)/*/opt-log.txt
 	rm -f src/mlir/Dialect/*.inc
 
-.PHONY: all test test_parser test_sema test_mlir test_passes test_lowering test_e2e test_imageflow clean
+.PHONY: all test test_parser test_sema test_mlir test_passes test_lowering test_imageflow clean

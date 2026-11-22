@@ -1,0 +1,16 @@
+// Test 5: Lowering - Dynamic heap arrays, element indexing, mutation, and passing
+func create_coordinates() -> Array<Int> {
+    Array<Int> coords = [15, 25, 100, 150];
+    return coords;
+}
+
+func main() -> Void {
+    Array<Int> box = create_coordinates();
+    Int x = box[0];
+    Int y = box[1];
+    Int w = box[2];
+    Int h = box[3];
+    box[0] = x + 10;
+    box[1] = y + 10;
+    return;
+}

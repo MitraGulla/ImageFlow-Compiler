@@ -1,0 +1,12 @@
+// Test Lowering: 2D Stencils, edge detection, and convolutions lowered to standard MLIR
+func main() -> Void {
+    Image img = load("image.png");
+    Image b = blur(img, 3, REFLECT);
+    Image s = sharpen(b, 1.5);
+    Image edges = sobel(s, BOTH, EDGE);
+    Kernel k = kernel([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]]);
+    Image conv = convolve(img, k, ZERO);
+    save(edges, "out_edges.png");
+    save(conv, "out_conv.png");
+    return;
+}

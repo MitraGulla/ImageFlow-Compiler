@@ -1,0 +1,17 @@
+// Test Pass 1: Domain-specific algebraic simplification, identity removal, clamp folding, and color reordering
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Reorder grayscale before blur to blur only 1 channel instead of 3
+    Image opt_gray_blur = grayscale(blur(img, 3));
+
+    // Eliminate sharpen with 0 strength and fold identity arithmetic (* 1, + 0)
+    Image opt_ident = sharpen((img * 1.0) + 0.0, 0.0);
+
+    // Merge nested clamps and fold constant multiplications
+    Image opt_clamp = clamp(clamp((opt_ident * 1.2) * 1.5, 10.0, 240.0), 30.0, 210.0);
+
+    save(opt_gray_blur, "out_gray_blur.png");
+    save(opt_clamp, "out_clamp.png");
+    return;
+}

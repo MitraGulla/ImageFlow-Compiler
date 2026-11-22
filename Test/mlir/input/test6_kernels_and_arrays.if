@@ -1,0 +1,19 @@
+// Test 6: MLIR generation for Kernel definitions, convolutions, and multi-dimensional Arrays
+func main() -> Void {
+    Image img = load("image.png");
+
+    // 2D Kernel definition and convolution with boundary condition
+    Kernel k = kernel([[0.0, -1.0, 0.0],
+                       [-1.0, 5.0, -1.0],
+                       [0.0, -1.0, 0.0]]);
+    Image conv = convolve(img, k, REFLECT);
+
+    // 1D and nested array construction and indexing
+    Array<Int> box = [10, 20, 300, 300];
+    Int x = box[0];
+    Int y = box[1];
+    box[2] = x + y;
+
+    save(conv, "out_conv.png");
+    return;
+}

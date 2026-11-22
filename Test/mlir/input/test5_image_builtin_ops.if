@@ -1,0 +1,32 @@
+// Test 5: MLIR generation for ImageFlow built-in operations and filters
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Geometric transformations
+    Image c = crop(img, 10, 10, 200, 200);
+    Image r = region(img, 20, 20, 150, 150);
+    Image sz = resize(c, 100, 100);
+    Image rot = rotate(sz, 90);
+    Image fl = flip(rot, HORIZONTAL);
+
+    // Color conversion
+    Image gray = grayscale(fl);
+
+    // Stencil filters
+    Image b = blur(gray, 3);
+    Image gb = gaussian_blur(b, 3, 1.2);
+    Image sh = sharpen(gb, 1.5);
+    Image med = median_filter(sh, 3);
+
+    // Edge filters
+    Image sx = sobel(med, X);
+    Image py = prewitt(sx, Y);
+    Image lap = laplacian(py);
+
+    // Thresholding and clamping
+    Image th = threshold(lap, 120);
+    Image cl = clamp(th, 0.0, 255.0);
+
+    save(cl, "out_mlir_ops.png");
+    return;
+}

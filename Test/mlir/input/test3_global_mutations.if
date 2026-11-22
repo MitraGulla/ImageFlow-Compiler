@@ -1,0 +1,14 @@
+// Test 3: MLIR generation for global variable declarations and mutations
+Int g_counter = 10;
+Float g_scale = 1.5;
+
+func mutate_globals() -> Void {
+    g_counter = g_counter * 10;
+    g_scale = g_scale + 0.5;
+    return;
+}
+
+func main() -> Int {
+    mutate_globals();
+    return g_counter;
+}

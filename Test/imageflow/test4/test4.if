@@ -1,0 +1,47 @@
+// Test 4: Custom Pixel Transformations and Higher-Order map() Operations
+
+// Custom function: Invert pixel colors
+func invert_pixel(Pixel p) -> Pixel {
+    Pixel white = RGB(255, 255, 255);
+    return clamp(white - p, 0.0, 255.0);
+}
+
+// Custom function: Apply warm golden tint
+func warm_tint(Pixel p) -> Pixel {
+    Pixel tint = RGB(35, 18, 0);
+    return clamp(p + tint, 0.0, 255.0);
+}
+
+// Custom function: Contrast adjustment and midtone enhancement
+func enhance_contrast(Pixel p) -> Pixel {
+    Pixel offset = RGB(10, 10, 10);
+    return clamp((p * 1.35) - offset, 0.0, 255.0);
+}
+
+// Custom function: Desaturate to custom grayscale luminosity
+func custom_gray(Pixel p) -> Pixel {
+    return clamp(p * 0.9, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Crop region of interest for color grading
+    Image roi = crop(img, 25, 25, 350, 350);
+
+    // Apply pixel-wise transformations through map
+    Image inverted = map(roi, invert_pixel);
+    Image warm = map(roi, warm_tint);
+    Image dynamic_contrast = map(warm, enhance_contrast);
+    Image graded = map(dynamic_contrast, custom_gray);
+
+    // Pointwise blend original with warm contrast
+    Image final_composite = clamp((roi * 0.4) + (graded * 0.6), 0.0, 255.0);
+
+    save(inverted, "out_inverted.png");
+    save(warm, "out_warm.png");
+    save(graded, "out_graded.png");
+    save(final_composite, "out_composite.png");
+
+    return;
+}

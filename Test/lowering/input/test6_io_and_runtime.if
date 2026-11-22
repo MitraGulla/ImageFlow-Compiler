@@ -1,0 +1,9 @@
+// Test 6: Lowering - Image I/O operations (load, save), runtime calls and full pipeline integration
+func main() -> Void {
+    Image img = load("image.png");
+    Image blurred = blur(img, 3);
+    Image gray = grayscale(blurred);
+    Image clamped = clamp(gray * 1.2, 0.0, 255.0);
+    save(clamped, "out_lowered_pipeline.png");
+    return;
+}

@@ -1,0 +1,24 @@
+// Test 4: Lowering - Structured control flow branches, loops, and early returns lowered to SCF and func
+func evaluate_threshold(Int val, Int limit) -> Int {
+    if (val > limit) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+func find_first_even(Int start, Int max_val) -> Int {
+    for (Int i = start; i < max_val; i = i + 1) {
+        if (i % 2 == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+func main() -> Void {
+    Int r1 = evaluate_threshold(25, 20);
+    Int r2 = evaluate_threshold(10, 20);
+    Int first_even = find_first_even(3, 10);
+    return;
+}

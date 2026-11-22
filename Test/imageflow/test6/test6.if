@@ -1,0 +1,58 @@
+// Test 6: Iterative Denoising, Control Flow, Break/Continue and Convergence Loops
+
+// Helper function with early return checking filter intensity
+func compute_iterations(Int quality_level) -> Int {
+    if (quality_level >= 3) {
+        return 4;
+    } else if (quality_level == 2) {
+        return 3;
+    } else {
+        return 2;
+    }
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+    Image current = img;
+
+    Int target_iters = compute_iterations(3);
+    Int performed_steps = 0;
+
+    // Iterative smoothing pipeline using bounded for loop with continue and break
+    for (Int step = 0; step < 6; step = step + 1) {
+        // Skip even step 2 to demonstrate continue
+        if (step == 2) {
+            continue;
+        }
+
+        // Apply alternating median filter and Gaussian smoothing
+        if (step % 2 == 0) {
+            current = median_filter(current, 3, REFLECT);
+        } else {
+            current = gaussian_blur(current, 3, 1.2);
+        }
+
+        performed_steps = performed_steps + 1;
+
+        // Early termination when target iterations reached
+        if (performed_steps >= target_iters) {
+            break;
+        }
+    }
+
+    // Secondary refinement with while loop
+    Int refine_count = 0;
+    while (refine_count < 2) {
+        current = sharpen(current, 1.2);
+        refine_count = refine_count + 1;
+    }
+
+    // Adaptive thresholding on grayscale representation of denoised image
+    Image clean_gray = grayscale(current);
+    Image binary_mask = threshold(clean_gray, 115);
+
+    save(current, "out_iterative_denoised.png");
+    save(binary_mask, "out_adaptive_thresh.png");
+
+    return;
+}

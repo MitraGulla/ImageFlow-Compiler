@@ -1,0 +1,63 @@
+// Test 8: Global State Mutations, Compound Operators, Bitwise Logic & Typecasting
+
+// Global state variables
+Int g_scale_factor = 2;
+Float g_gamma_correction = 1.15;
+Pixel g_channel_boost = RGB(15, 25, 35);
+Bool g_apply_highpass = true;
+
+// Helper function that mutates global configuration
+func update_global_config(Int factor_delta, Float gamma_delta) -> Void {
+    g_scale_factor += factor_delta;
+    g_gamma_correction += gamma_delta;
+    g_channel_boost = g_channel_boost + RGB(5, 5, 5);
+    return;
+}
+
+// Pixel transformation referencing global settings
+func apply_global_grade(Pixel p) -> Pixel {
+    Pixel boosted = p + g_channel_boost;
+    return clamp(boosted * g_gamma_correction, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Exercise integer bitwise arithmetic and compound assignments
+    Int flags = 5;       // 0101
+    flags = flags & 7;   // 0101 & 0111 = 0101 (5)
+    flags = flags | 2;   // 0101 | 0010 = 0111 (7)
+    flags = flags ^ 1;   // 0111 ^ 0001 = 0110 (6)
+    flags += 4;          // 6 + 4 = 10
+    flags *= 2;          // 10 * 2 = 20
+    flags /= 4;          // 20 / 4 = 5
+    flags -= 1;          // 5 - 1 = 4
+    flags %= 3;          // 4 % 3 = 1
+
+    // Increment and decrement operations
+    Int counter = 10;
+    counter++;
+    counter--;
+
+    // Explicit typecasting
+    Float f_val = (Float)flags + 1.5;
+    Int casted_back = (Int)f_val;
+
+    // Mutate global variables before execution
+    update_global_config(1, 0.1);
+
+    // Apply color grading controlled by modified global parameters
+    Image graded = map(img, apply_global_grade);
+
+    // Conditional processing based on global flags
+    Image result = graded;
+    if (g_apply_highpass && (casted_back > 0)) {
+        Image blurred_base = blur(graded, 5);
+        result = clamp(graded - blurred_base + 128.0, 0.0, 255.0);
+    }
+
+    save(graded, "out_global_graded.png");
+    save(result, "out_highpass_result.png");
+
+    return;
+}

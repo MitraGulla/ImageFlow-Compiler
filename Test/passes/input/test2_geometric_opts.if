@@ -1,0 +1,20 @@
+// Test Pass 2: Geometric & coordinate optimizations (crop pushing, crop merging, rotation merging)
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Move crop before blur to minimize blur region
+    Image cropped_blur = crop(blur(img, 5), 10, 10, 100, 100);
+
+    // Merge consecutive crops into a single combined crop
+    Image c1 = crop(img, 20, 20, 300, 300);
+    Image c2 = crop(c1, 10, 10, 150, 150);
+
+    // Merge two 90 degree rotations into one 180 degree rotation
+    Image r1 = rotate(img, 90);
+    Image r2 = rotate(r1, 90);
+
+    save(cropped_blur, "out_cropped_blur.png");
+    save(c2, "out_crop_merged.png");
+    save(r2, "out_rotate_merged.png");
+    return;
+}

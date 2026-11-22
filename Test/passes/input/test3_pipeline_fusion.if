@@ -1,0 +1,14 @@
+// Test Pass 3: Operation and pipeline fusion (fuse pointwise math into unified loops)
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Multiply, add, and clamp fused into single iteration space without intermediate buffers
+    Image contrast = clamp((img * 1.4) + 12.0, 0.0, 255.0);
+
+    // Grayscale followed by pointwise arithmetic fusion
+    Image gray = grayscale(contrast);
+    Image bright = clamp(gray + 25.0, 0.0, 255.0);
+
+    save(bright, "out_fused.png");
+    return;
+}

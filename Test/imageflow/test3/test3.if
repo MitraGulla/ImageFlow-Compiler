@@ -1,0 +1,39 @@
+// Test 3: Custom Convolutions, Multi-Kernel Filtering & Boundary Modes
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Custom 3x3 sharpening kernel
+    Kernel k_sharp = kernel([[0.0, -1.0, 0.0],
+                             [-1.0, 5.0, -1.0],
+                             [0.0, -1.0, 0.0]]);
+
+    // Custom 3x3 edge enhancement / ridge detection kernel
+    Kernel k_edge = kernel([[-1.0, -1.0, -1.0],
+                            [-1.0,  8.0, -1.0],
+                            [-1.0, -1.0, -1.0]]);
+
+    // Custom 3x3 embossing kernel
+    Kernel k_emboss = kernel([[-2.0, -1.0, 0.0],
+                             [-1.0,  1.0, 1.0],
+                             [ 0.0,  1.0, 2.0]]);
+
+    // Apply convolutions using distinct boundary handling policies
+    Image conv_reflect = convolve(img, k_sharp, REFLECT);
+    Image conv_edge = convolve(img, k_edge, EDGE);
+    Image conv_zero = convolve(img, k_emboss, ZERO);
+
+    // Dynamic blending of convolution outputs using image arithmetic
+    Image blended = clamp((conv_reflect * 0.65) + (conv_edge * 0.35), 0.0, 255.0);
+
+    // Laplacian edge response with edge extension boundary
+    Image lap = laplacian(blended, EDGE);
+
+    // Save filtered convolution outputs
+    save(conv_reflect, "out_sharp_reflect.png");
+    save(conv_edge, "out_edge_boundary.png");
+    save(conv_zero, "out_emboss_zero.png");
+    save(blended, "out_blended_conv.png");
+    save(lap, "out_laplacian.png");
+
+    return;
+}

@@ -1,0 +1,18 @@
+// Test 3: Lowering - Spatial transformations (crop, region, rotate, flip, resize) to memref index loops
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Crop and region extraction
+    Image c = crop(img, 15, 15, 180, 180);
+    Image r = region(img, 20, 20, 150, 150);
+
+    // Multi-angle rotation and directional flip
+    Image rot = rotate(c, 90);
+    Image fl = flip(rot, VERTICAL);
+
+    // Dynamic resolution scaling
+    Image scaled = resize(fl, 120, 120);
+
+    save(scaled, "out_geometric_lowered.png");
+    return;
+}

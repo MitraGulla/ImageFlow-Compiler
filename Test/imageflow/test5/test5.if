@@ -1,0 +1,46 @@
+// Test 5: Gradient Filters, Directional Edge Extraction & Composite Masking
+
+// Helper function to combine gradient maps with thresholding
+func extract_edges(Image src, Int thresh_val) -> Image {
+    Image g_both = sobel(src, BOTH, REFLECT);
+    Image bin_edges = threshold(g_both, thresh_val);
+    return bin_edges;
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+    Image gray = grayscale(img);
+
+    // Directional Sobel filters along X and Y axes
+    Image sobel_x = sobel(gray, X, EDGE);
+    Image sobel_y = sobel(gray, Y, REFLECT);
+
+    // Directional Prewitt gradient filters
+    Image prewitt_x = prewitt(gray, X);
+    Image prewitt_y = prewitt(gray, Y);
+    Image prewitt_both = prewitt(gray, BOTH);
+
+    // Second derivative Laplacian filter with zero boundary
+    Image lap = laplacian(gray, ZERO);
+
+    // Synthesize directional gradients with pointwise arithmetic
+    Image gradient_sum = clamp((sobel_x * 0.5) + (sobel_y * 0.5), 0.0, 255.0);
+
+    // Binary edge maps at two distinct sensitivities
+    Image edge_mask_fine = extract_edges(gray, 75);
+    Image edge_mask_coarse = extract_edges(gray, 140);
+
+    // Composite overlay: highlight edges onto blurred original background
+    Image smooth_bg = blur(img, 5);
+    Image highlighted = clamp((smooth_bg * 0.8) + (edge_mask_fine * 0.4), 0.0, 255.0);
+
+    save(sobel_x, "out_sobel_x.png");
+    save(sobel_y, "out_sobel_y.png");
+    save(prewitt_both, "out_prewitt.png");
+    save(lap, "out_laplacian.png");
+    save(gradient_sum, "out_grad_sum.png");
+    save(edge_mask_fine, "out_edges_fine.png");
+    save(highlighted, "out_highlighted.png");
+
+    return;
+}

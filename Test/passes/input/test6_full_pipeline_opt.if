@@ -1,0 +1,13 @@
+// Test 6: Optimization Passes - Multi-pass Complete Domain Optimization Pipeline
+func main() -> Void {
+    Image img = load("image.png");
+
+    // Combining Pass 1 (algebraic & color), Pass 2 (geometric), and Pass 3 (fusion)
+    Image sub = crop(img, 50, 50, 200, 200);
+    Image r = rotate(rotate(sub, 90), 90);
+    Image filtered = grayscale(blur(r, 5));
+    Image enhanced = clamp((filtered * 1.25) + 10.0, 0.0, 255.0);
+
+    save(enhanced, "out_opt_pipeline.png");
+    return;
+}

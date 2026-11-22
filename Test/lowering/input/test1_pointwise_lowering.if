@@ -1,0 +1,12 @@
+// Test Lowering: Pointwise image operations and map functions lowered to memref and scf loops
+func custom_brighten(Pixel p) -> Pixel {
+    return clamp(p * 1.2, 0.0, 255.0);
+}
+
+func main() -> Void {
+    Image img = load("image.png");
+    Image adjusted = clamp((img * 1.1) + 5.0, 0.0, 255.0);
+    Image mapped = map(adjusted, custom_brighten);
+    save(mapped, "out_pointwise.png");
+    return;
+}

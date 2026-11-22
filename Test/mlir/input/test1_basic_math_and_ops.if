@@ -1,0 +1,21 @@
+// Test MLIR generation for basic mathematical expressions, types, and pixel operations
+func compute_val(Int a, Int b) -> Int {
+    Int c = (a * 2) + (b / 2) - 5;
+    return c;
+}
+
+func main() -> Void {
+    Int x = 20;
+    Int y = 30;
+    Int z = compute_val(x, y);
+
+    Float f1 = 3.14;
+    Float f2 = f1 * 2.0;
+
+    Pixel p1 = RGB(255, 128, 64);
+    Pixel p2 = RGB(0, 10, 20);
+    Pixel p3 = p1 + p2;
+
+    Bool flag = (z > 10) && (f2 > 5.0);
+    return;
+}
