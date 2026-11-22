@@ -5,3 +5,16 @@ bin/
 *.exe
 *_driver
 *.inc
+
+# Test outputs
+Test/mlir/output/
+Test/passes/output/
+Test/lowering/output/
+Test/imageflow/*/*_app
+Test/imageflow/*/out_*.png
+Test/imageflow/*/test*.png
+Test/imageflow/*/opt-log.txt
+Test/sema/output/compound_operators_*
+Test/sema/output/invalid_*
+Test/sema/output/test_*
+Test/sema/output/valid_*

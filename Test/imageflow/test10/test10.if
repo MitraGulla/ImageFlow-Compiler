@@ -32,14 +32,12 @@ func extract_feature_mask(Image src, Int sensitivity, Bool use_sobel) -> Image {
 }
 
 func main() -> Void {
-    // 1. Image loading and Array-based ROI configuration
+    // 1. Image loading and Array-based configuration parameters
     Image original = load("image.png");
-    Array<Int> crop_box = [30, 30, 320, 320];
+    Array<Int> pipeline_config = [3, 90, 70];
 
-    // 2. Spatial cropping, resizing, and orientation
-    Image cropped = crop(original, crop_box[0], crop_box[1], crop_box[2], crop_box[3]);
-    Image scaled = resize(cropped, 240, 240);
-    Image oriented = flip(rotate(scaled, 180), HORIZONTAL);
+    // 2. Full-resolution base image for end-to-end pipeline processing
+    Image oriented = original;
 
     // 3. Custom convolution filtering
     Kernel ridge_kernel = kernel([[-1.0, -1.0, -1.0],
@@ -64,8 +62,8 @@ func main() -> Void {
 
     // 6. Dual edge detection and binary thresholding
     Image gray_smooth = grayscale(smoothed);
-    Image sobel_mask = extract_feature_mask(gray_smooth, 90, true);
-    Image prewitt_mask = extract_feature_mask(gray_smooth, 70, false);
+    Image sobel_mask = extract_feature_mask(gray_smooth, pipeline_config[1], true);
+    Image prewitt_mask = extract_feature_mask(gray_smooth, pipeline_config[2], false);
 
     // 7. Gradient combination using arithmetic
     Image combined_mask = clamp((sobel_mask * 0.5) + (prewitt_mask * 0.5), 0.0, 255.0);
