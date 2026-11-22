@@ -20,6 +20,10 @@ struct GaussianCascadePattern : public OpRewritePattern<GaussianBlurOp> {
     if (!innerBlur || !innerBlur->hasOneUse())
       return failure();
 
+    // Boundary modes must match and be ZERO so cascaded border padding commutes cleanly
+    if (innerBlur.getBoundary() != outerBlur.getBoundary() || outerBlur.getBoundary() != "zero")
+      return failure();
+
     auto k1 = getConstantIntValue(innerBlur.getKernelSize());
     auto k2 = getConstantIntValue(outerBlur.getKernelSize());
     auto s1 = getConstantFloatValue(innerBlur.getSigma());
@@ -71,8 +75,8 @@ struct KernelCascadePattern : public OpRewritePattern<ConvolveOp> {
     if (!k1Const || !k2Const)
       return failure();
 
-    // Boundary modes must match
-    if (innerConvolve.getBoundary() != outerConvolve.getBoundary())
+    // Boundary modes must match and be ZERO (EDGE/REFLECT clamping does not commute across cascaded convolutions)
+    if (innerConvolve.getBoundary() != outerConvolve.getBoundary() || outerConvolve.getBoundary() != "zero")
       return failure();
 
     int32_t r1 = k1Const.getRows();

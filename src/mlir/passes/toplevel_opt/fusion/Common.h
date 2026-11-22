@@ -22,6 +22,8 @@ std::optional<double> getConstantFloatValue(Value val);
 std::optional<int64_t> getStencilKernelSize(Operation *op);
 
 bool isCheapPointwiseOp(Operation *op);
+bool reachesStencil(Block &body, Value arg);
+void collectReachedStencils(Block &body, Value arg, llvm::SmallVectorImpl<Operation *> &out);
 Value cloneOpAsPixel(OpBuilder &b, Location loc, Operation *op, const IRMapping &map);
 Value cloneStencilAsPixelOp(OpBuilder &b, Location loc, Operation *op, Value inputPixel);
 

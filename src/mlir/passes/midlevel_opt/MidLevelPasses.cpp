@@ -2,18 +2,18 @@
 #include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/SCF/Transforms/Passes.h"
 #include "mlir/Dialect/SCF/Utils/Utils.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
-#include "mlir/Dialect/Bufferization/Pipelines/Passes.h"
-#include "mlir/Dialect/Bufferization/Transforms/Passes.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/Dialect/Vector/Transforms/Passes.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/Builders.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/raw_ostream.h"
 
 namespace imageflow {
@@ -36,14 +36,103 @@ std::unique_ptr<mlir::Pass> createSCFCanonicalizationPass() {
   return mlir::createSCFForLoopCanonicalizationPass();
 }
 
-// Track and deallocate temporary image buffers
+// Track and deallocate non-escaping temporary buffers safely (no double-free, no use-after-free)
 struct BufferDeallocationPass
     : public mlir::PassWrapper<BufferDeallocationPass, mlir::OperationPass<mlir::ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(BufferDeallocationPass)
 
   llvm::StringRef getArgument() const final { return "imageflow-buffer-dealloc"; }
   llvm::StringRef getDescription() const final {
-    return "Optimize intermediate buffer deallocation";
+    return "Safely deallocate non-escaping temporary buffer allocations";
+  }
+
+  static bool escapesOrAlreadyDeallocated(mlir::memref::AllocOp alloc) {
+    llvm::SmallVector<mlir::Value, 8> worklist = {alloc.getResult()};
+    llvm::DenseSet<mlir::Value> visited;
+
+    while (!worklist.empty()) {
+      mlir::Value curr = worklist.pop_back_val();
+      if (!visited.insert(curr).second)
+        continue;
+
+      for (mlir::OpOperand &use : curr.getUses()) {
+        mlir::Operation *user = use.getOwner();
+
+        // Already explicitly deallocated (e.g. gaussian kernel / median scratch buffers)
+        if (llvm::isa<mlir::memref::DeallocOp>(user))
+          return true;
+
+        // Escapes via function return
+        if (llvm::isa<mlir::func::ReturnOp>(user))
+          return true;
+
+        // Escapes if stored as a value into a global, return slot, or Array<Image>
+        if (auto storeOp = llvm::dyn_cast<mlir::memref::StoreOp>(user)) {
+          if (storeOp.getValue() == curr)
+            return true;
+          continue;
+        }
+
+        // Calls escape unless known read-only runtime I/O
+        if (auto callOp = llvm::dyn_cast<mlir::func::CallOp>(user)) {
+          if (callOp.getCallee() != "imageflow_runtime_save")
+            return true;
+          continue;
+        }
+
+        // Aliasing / view / select casts propagate escape
+        if (llvm::isa<mlir::memref::CastOp,
+                      mlir::memref::SubViewOp,
+                      mlir::memref::ReinterpretCastOp,
+                      mlir::arith::SelectOp,
+                      mlir::UnrealizedConversionCastOp>(user)) {
+          for (mlir::Value res : user->getResults())
+            worklist.push_back(res);
+          continue;
+        }
+
+        // Propagate through structured control flow yields & loop-carried values
+        if (auto yieldOp = llvm::dyn_cast<mlir::scf::YieldOp>(user)) {
+          mlir::Operation *parent = yieldOp->getParentOp();
+          unsigned idx = use.getOperandNumber();
+          if (parent && idx < parent->getNumResults())
+            worklist.push_back(parent->getResult(idx));
+          continue;
+        }
+        if (auto condOp = llvm::dyn_cast<mlir::scf::ConditionOp>(user)) {
+          mlir::Operation *parent = condOp->getParentOp();
+          unsigned idx = use.getOperandNumber();
+          if (idx > 0 && parent) {
+            unsigned argIdx = idx - 1;
+            if (argIdx < parent->getNumResults())
+              worklist.push_back(parent->getResult(argIdx));
+            if (auto whileOp = llvm::dyn_cast<mlir::scf::WhileOp>(parent)) {
+              if (argIdx < whileOp.getAfterArguments().size())
+                worklist.push_back(whileOp.getAfterArguments()[argIdx]);
+            }
+          }
+          continue;
+        }
+        if (auto whileOp = llvm::dyn_cast<mlir::scf::WhileOp>(user)) {
+          unsigned idx = use.getOperandNumber();
+          if (idx < whileOp.getBeforeArguments().size())
+            worklist.push_back(whileOp.getBeforeArguments()[idx]);
+          continue;
+        }
+        if (auto forOp = llvm::dyn_cast<mlir::scf::ForOp>(user)) {
+          unsigned idx = use.getOperandNumber();
+          if (idx >= 3) {
+            unsigned iterIdx = idx - 3;
+            if (iterIdx < forOp.getRegionIterArgs().size())
+              worklist.push_back(forOp.getRegionIterArgs()[iterIdx]);
+            if (iterIdx < forOp.getNumResults())
+              worklist.push_back(forOp.getResult(iterIdx));
+          }
+          continue;
+        }
+      }
+    }
+    return false;
   }
 
   void runOnOperation() override {
@@ -54,15 +143,10 @@ struct BufferDeallocationPass
 
       llvm::SmallVector<mlir::memref::AllocOp> allocs;
       func.walk([&](mlir::memref::AllocOp alloc) {
-        bool escapes = false;
-        for (mlir::Operation *user : alloc->getUsers()) {
-          if (llvm::isa<mlir::func::ReturnOp>(user)) {
-            escapes = true;
-            break;
-          }
-        }
-        if (!escapes && alloc->getBlock() == &func.getBody().front())
+        if (alloc->getBlock() == &func.getBody().front() &&
+            !escapesOrAlreadyDeallocated(alloc)) {
           allocs.push_back(alloc);
+        }
       });
 
       for (auto alloc : allocs) {
@@ -130,29 +214,51 @@ std::unique_ptr<mlir::Pass> createStencilLoopUnrollPass() {
   return std::make_unique<StencilLoopUnrollPass>();
 }
 
-// Check for 2D loops with unit step that can be streamed sequentially
+// Coalesce perfectly nested 2D pointwise loops into a single linear 1D loop
 struct PointwiseLoopCoalescingPass
     : public mlir::PassWrapper<PointwiseLoopCoalescingPass, mlir::OperationPass<mlir::ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PointwiseLoopCoalescingPass)
 
   llvm::StringRef getArgument() const final { return "pointwise-loop-coalescing"; }
   llvm::StringRef getDescription() const final {
-    return "Canonicalize 2D loops on contiguous memory into linear stream for prefetching";
+    return "Coalesce perfectly nested 2D pointwise loops into a single linear loop";
   }
 
   void runOnOperation() override {
     mlir::ModuleOp module = getOperation();
+    llvm::SmallVector<std::pair<mlir::scf::ForOp, mlir::scf::ForOp>, 8> pairs;
+
     module.walk([&](mlir::scf::ForOp outerLoop) {
-      for (mlir::Operation &op : outerLoop.getBody()->getOperations()) {
-        if (auto innerLoop = mlir::dyn_cast<mlir::scf::ForOp>(&op)) {
-          auto stepOp = innerLoop.getStep().getDefiningOp<mlir::arith::ConstantIndexOp>();
-          if (stepOp && stepOp.value() == 1) {
-            // Inner loop has unit stride
-            
-          }
-        }
-      }
+      if (!outerLoop.getInitArgs().empty())
+        return;
+      mlir::Block *outerBody = outerLoop.getBody();
+      // Perfectly nested: only inner scf.for + scf.yield in outer body
+      if (outerBody->getOperations().size() != 2)
+        return;
+      auto innerLoop = mlir::dyn_cast<mlir::scf::ForOp>(&outerBody->front());
+      if (!innerLoop || !innerLoop.getInitArgs().empty())
+        return;
+
+      // Inner bounds and step must not depend on outer induction variable
+      mlir::Value outerIV = outerLoop.getInductionVar();
+      if (innerLoop.getLowerBound() == outerIV ||
+          innerLoop.getUpperBound() == outerIV ||
+          innerLoop.getStep() == outerIV)
+        return;
+
+      // Skip loops that contain nested stencil scf.for loops
+      bool hasNestedFor = false;
+      innerLoop.getBody()->walk([&](mlir::scf::ForOp) { hasNestedFor = true; });
+      if (hasNestedFor)
+        return;
+
+      pairs.push_back({outerLoop, innerLoop});
     });
+
+    for (auto &[outerLoop, innerLoop] : pairs) {
+      llvm::SmallVector<mlir::scf::ForOp, 2> nest = {outerLoop, innerLoop};
+      (void)mlir::coalesceLoops(nest);
+    }
   }
 };
 
@@ -230,24 +336,18 @@ void buildMidLevelOptimizationPipeline(mlir::PassManager &pm) {
   // Remove duplicate calculations
   pm.addPass(createCSEPass());
 
-  // Flatten 2D image loops where possible
+  // Flatten perfectly nested 2D pointwise loops into linear 1D loops
   pm.addPass(createPointwiseLoopCoalescingPass());
-
-  // Tile loops for cache locality
-  pm.addPass(createLoopTilingPass(32));
 
   // Unroll small stencil loops (e.g. 3x3)
   pm.addPass(createStencilLoopUnrollPass());
-
-  // Vectorize inner pixel loops
-  pm.addPass(createVectorizeInnerLoopsPass(8));
 
   // Clean up loop structures and simplify again
   pm.addPass(createSCFCanonicalizationPass());
   pm.addPass(createCanonicalizerPass());
   pm.addPass(createCSEPass());
 
-  // Free intermediate buffer allocations
+  // Free non-escaping intermediate buffer allocations
   pm.addPass(createBufferDeallocationPass());
 }
 

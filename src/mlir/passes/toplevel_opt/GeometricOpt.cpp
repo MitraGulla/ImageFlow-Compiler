@@ -73,6 +73,52 @@ static bool isPointwiseOp(mlir::Operation *op) {
                    mlir::imageflow::XOrOp>(op);
 }
 
+// Trace back through shape-preserving operations to find a canonical base image
+static mlir::Value getShapeBaseImage(mlir::Value img) {
+  for (int depth = 0; depth < 32; ++depth) {
+    mlir::Operation *def = img.getDefiningOp();
+    if (!def)
+      return img;
+    if (llvm::isa<mlir::imageflow::GrayscaleOp,
+                  mlir::imageflow::ThresholdOp,
+                  mlir::imageflow::ClampOp,
+                  mlir::imageflow::BlurOp,
+                  mlir::imageflow::GaussianBlurOp,
+                  mlir::imageflow::SharpenOp,
+                  mlir::imageflow::MedianFilterOp,
+                  mlir::imageflow::SobelOp,
+                  mlir::imageflow::PrewittOp,
+                  mlir::imageflow::LaplacianOp,
+                  mlir::imageflow::ConvolveOp,
+                  mlir::imageflow::FlipOp,
+                  mlir::imageflow::CopyOp,
+                  mlir::imageflow::MapOp,
+                  mlir::imageflow::FuseOp>(def)) {
+      if (def->getNumOperands() > 0 && llvm::isa<mlir::imageflow::ImageType>(def->getOperand(0).getType())) {
+        img = def->getOperand(0);
+        continue;
+      }
+    }
+    if (llvm::isa<mlir::imageflow::AddOp, mlir::imageflow::SubOp, mlir::imageflow::MulOp,
+                  mlir::imageflow::DivOp, mlir::imageflow::AndOp, mlir::imageflow::OrOp,
+                  mlir::imageflow::XOrOp>(def)) {
+      for (mlir::Value opnd : def->getOperands()) {
+        if (llvm::isa<mlir::imageflow::ImageType>(opnd.getType())) {
+          img = opnd;
+          break;
+        }
+      }
+      continue;
+    }
+    break;
+  }
+  return img;
+}
+
+static bool haveSameDimensions(mlir::Value a, mlir::Value b) {
+  return getShapeBaseImage(a) == getShapeBaseImage(b);
+}
+
 // push crop op before spatial filters 
 struct CropBeforeFilterPattern : public mlir::OpRewritePattern<mlir::imageflow::CropOp> {
   using OpRewritePattern::OpRewritePattern;
@@ -98,6 +144,14 @@ struct CropBeforeFilterPattern : public mlir::OpRewritePattern<mlir::imageflow::
     auto radiusOpt = getFilterRadius(producer);
     if (!radiusOpt || radiusOpt.value() <= 0)
       return mlir::failure();
+
+    // Only sound for EDGE boundary mode (and SharpenOp, which always uses edge),
+    // because image width/height are dynamic at compile time and expandedCrop clamps right/bottom edges
+    if (!llvm::isa<mlir::imageflow::SharpenOp>(producer)) {
+      auto bAttr = producer->getAttrOfType<mlir::StringAttr>("boundary");
+      if (!bAttr || bAttr.getValue() != "edge")
+        return mlir::failure();
+    }
 
     int64_t radius = radiusOpt.value();
     int64_t origX = x.value();
@@ -169,6 +223,19 @@ struct CropBeforePointwisePattern : public mlir::OpRewritePattern<mlir::imageflo
     if (!isPointwiseOp(producer))
       return mlir::failure();
 
+    // For binary two-image pointwise ops, only push crop if both images are statically guaranteed
+    // to share dimensions, so runtime dimension-mismatch checks are never masked
+    mlir::Value firstImg = nullptr;
+    for (mlir::Value operand : producer->getOperands()) {
+      if (llvm::isa<mlir::imageflow::ImageType>(operand.getType())) {
+        if (!firstImg) {
+          firstImg = operand;
+        } else if (!haveSameDimensions(firstImg, operand)) {
+          return mlir::failure();
+        }
+      }
+    }
+
     auto loc = cropOp.getLoc();
     auto imgType = cropOp.getType();
 
@@ -213,10 +280,16 @@ struct ConsecutiveCropPattern : public mlir::OpRewritePattern<mlir::imageflow::C
     if (!x1 || !y1 || !w1 || !h1 || !x2 || !y2 || !w2 || !h2)
       return mlir::failure();
 
+    // Only fold consecutive crops when the inner crop lies completely within the first crop's bounds
+    if (x2.value() < 0 || y2.value() < 0 ||
+        x2.value() + w2.value() > w1.value() ||
+        y2.value() + h2.value() > h1.value())
+      return mlir::failure();
+
     int64_t newX = x1.value() + x2.value();
     int64_t newY = y1.value() + y2.value();
-    int64_t newW = std::min(w2.value(), std::max<int64_t>(0, w1.value() - x2.value()));
-    int64_t newH = std::min(h2.value(), std::max<int64_t>(0, h1.value() - y2.value()));
+    int64_t newW = w2.value();
+    int64_t newH = h2.value();
 
     auto loc = cropOp.getLoc();
     auto cX = rewriter.create<mlir::arith::ConstantIntOp>(loc, newX, 32);
