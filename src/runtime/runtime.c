@@ -29,7 +29,7 @@ MemRefDescriptor3D_f32 imageflow_runtime_load(const char *path) {
 
   if (!path || path[0] == '\0') {
     fprintf(stderr, "[ImageFlow Runtime] Error: Null or empty path in imageflow_runtime_load\n");
-    return res;
+    exit(1);
   }
 
   int width = 0, height = 0, channels = 0;
@@ -88,7 +88,7 @@ void imageflow_runtime_save(const char *path, const float *data, int width, int 
   if (!path || !data || width <= 0 || height <= 0) {
     fprintf(stderr, "[ImageFlow Runtime] Error: Invalid parameters to imageflow_runtime_save (path=%s, w=%d, h=%d)\n",
             path ? path : "NULL", width, height);
-    return;
+    exit(1);
   }
 
   int success = 0;
@@ -110,13 +110,13 @@ void imageflow_runtime_save(const char *path, const float *data, int width, int 
     unsigned char *bytes = (unsigned char *)malloc(totalElements);
     if (!bytes) {
       fprintf(stderr, "[ImageFlow Runtime] Error: Out of memory allocating byte buffer for save\n");
-      return;
+      exit(1);
     }
 
     for (size_t i = 0; i < totalElements; ++i) {
       float v = data[i];
-      if (v < 0.0f) v = 0.0f;
-      if (v > 255.0f) v = 255.0f;
+      if (!(v > 0.0f)) v = 0.0f;
+      else if (v > 255.0f) v = 255.0f;
       bytes[i] = (unsigned char)(v + 0.5f);
     }
 
@@ -180,7 +180,10 @@ void _mlir_ciface_imageflow_runtime_save(MemRefDescriptor1D_i8 *filenameDesc,
     imageflow_runtime_save(path, imgDesc->data + imgDesc->offset, w, h);
   } else {
     float *packed = (float *)malloc((size_t)h * w * 3 * sizeof(float));
-    if (!packed) return;
+    if (!packed) {
+      fprintf(stderr, "[ImageFlow Runtime] Error: Out of memory packing image buffer for save\n");
+      exit(1);
+    }
     for (int y = 0; y < h; ++y) {
       for (int x = 0; x < w; ++x) {
         for (int c = 0; c < 3; ++c) {
@@ -227,6 +230,18 @@ void imageflow_runtime_panic_dims(int64_t h1, int64_t w1, int64_t h2, int64_t w2
   exit(1);
 }
 
+// panic handler for invalid runtime arguments (dimensions, angles, kernel sizes, sigma)
+void imageflow_runtime_panic_invalid_arg(int64_t kind, int64_t val, int64_t line) {
+  const char *reason = "Invalid runtime argument";
+  if (kind == 1) reason = "Image dimensions (width and height) must be positive";
+  else if (kind == 2) reason = "Rotation angle must be a multiple of 90 degrees (0, 90, 180, or 270)";
+  else if (kind == 3) reason = "Filter neighborhood size k must be a positive odd integer";
+  else if (kind == 4) reason = "Gaussian blur sigma must be strictly greater than zero";
+  fprintf(stderr, "[ImageFlow Runtime Error] %s (got %ld) at line %ld\n",
+          reason, (long)val, (long)line);
+  exit(1);
+}
+
 // function entry hook for stack depth tracking
 void imageflow_runtime_enter_frame(int64_t line) {
   if (++g_imageflow_call_depth > IMAGEFLOW_MAX_RECURSION_DEPTH) {
@@ -258,6 +273,10 @@ void _mlir_ciface_imageflow_runtime_panic_div_by_zero(int64_t line) {
 
 void _mlir_ciface_imageflow_runtime_panic_dims(int64_t h1, int64_t w1, int64_t h2, int64_t w2, int64_t line) {
   imageflow_runtime_panic_dims(h1, w1, h2, w2, line);
+}
+
+void _mlir_ciface_imageflow_runtime_panic_invalid_arg(int64_t kind, int64_t val, int64_t line) {
+  imageflow_runtime_panic_invalid_arg(kind, val, line);
 }
 
 void _mlir_ciface_imageflow_runtime_enter_frame(int64_t line) {

@@ -89,6 +89,117 @@ Value ensureIndex(OpBuilder &b, Location loc, Value v) {
   return b.create<arith::IndexCastOp>(loc, b.getIndexType(), v);
 }
 
+int64_t getSourceLine(Location loc) {
+  if (auto fileLoc = llvm::dyn_cast<FileLineColLoc>(loc))
+    return fileLoc.getLine();
+  if (auto fused = llvm::dyn_cast<FusedLoc>(loc)) {
+    for (Location sub : fused.getLocations()) {
+      if (auto fl = llvm::dyn_cast<FileLineColLoc>(sub))
+        return fl.getLine();
+    }
+  }
+  return 0;
+}
+
+static void ensureRuntimePanicDecl(OpBuilder &b, Location loc, ModuleOp module,
+                                   StringRef fnName, unsigned numIndexArgs) {
+  if (module.lookupSymbol<func::FuncOp>(fnName))
+    return;
+  OpBuilder::InsertionGuard g(b);
+  b.setInsertionPointToStart(module.getBody());
+  SmallVector<Type, 6> argTypes(numIndexArgs, b.getIndexType());
+  auto fnType = b.getFunctionType(argTypes, {});
+  auto fn = b.create<func::FuncOp>(loc, fnName, fnType);
+  fn.setPrivate();
+}
+
+void emitDimMismatchCheck(OpBuilder &b, Location loc, ModuleOp module,
+                          Value h1, Value w1, Value h2, Value w2) {
+  ensureRuntimePanicDecl(b, loc, module, "imageflow_runtime_panic_dims", 5);
+  Value diffH = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, h1, h2);
+  Value diffW = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, w1, w2);
+  Value mismatch = b.create<arith::OrIOp>(loc, diffH, diffW);
+  Value ln = b.create<arith::ConstantIndexOp>(loc, getSourceLine(loc));
+  b.create<scf::IfOp>(loc, mismatch, [&](OpBuilder &thenB, Location thenLoc) {
+    thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_dims", TypeRange{},
+                               ValueRange{h1, w1, h2, w2, ln});
+    thenB.create<scf::YieldOp>(thenLoc);
+  });
+}
+
+void emitPositiveDimCheck(OpBuilder &b, Location loc, ModuleOp module,
+                          Value widthIdx, Value heightIdx) {
+  ensureRuntimePanicDecl(b, loc, module, "imageflow_runtime_panic_invalid_arg", 3);
+  Value c0 = b.create<arith::ConstantIndexOp>(loc, 0);
+  Value badW = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sle, widthIdx, c0);
+  Value badH = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sle, heightIdx, c0);
+  Value bad = b.create<arith::OrIOp>(loc, badW, badH);
+  Value badVal = b.create<arith::SelectOp>(loc, badW, widthIdx, heightIdx);
+  Value kind = b.create<arith::ConstantIndexOp>(loc, 1);
+  Value ln = b.create<arith::ConstantIndexOp>(loc, getSourceLine(loc));
+  b.create<scf::IfOp>(loc, bad, [&](OpBuilder &thenB, Location thenLoc) {
+    thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_invalid_arg", TypeRange{},
+                               ValueRange{kind, badVal, ln});
+    thenB.create<scf::YieldOp>(thenLoc);
+  });
+}
+
+void emitValidKernelSizeCheck(OpBuilder &b, Location loc, ModuleOp module, Value kI32) {
+  ensureRuntimePanicDecl(b, loc, module, "imageflow_runtime_panic_invalid_arg", 3);
+  Value c0 = b.create<arith::ConstantIntOp>(loc, 0, 32);
+  Value c1 = b.create<arith::ConstantIntOp>(loc, 1, 32);
+  Value nonPos = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sle, kI32, c0);
+  Value lsb = b.create<arith::AndIOp>(loc, kI32, c1);
+  Value isEven = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::eq, lsb, c0);
+  Value bad = b.create<arith::OrIOp>(loc, nonPos, isEven);
+  Value kIdx = b.create<arith::IndexCastOp>(loc, b.getIndexType(), kI32);
+  Value kind = b.create<arith::ConstantIndexOp>(loc, 3);
+  Value ln = b.create<arith::ConstantIndexOp>(loc, getSourceLine(loc));
+  b.create<scf::IfOp>(loc, bad, [&](OpBuilder &thenB, Location thenLoc) {
+    thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_invalid_arg", TypeRange{},
+                               ValueRange{kind, kIdx, ln});
+    thenB.create<scf::YieldOp>(thenLoc);
+  });
+}
+
+void emitPositiveSigmaCheck(OpBuilder &b, Location loc, ModuleOp module, Value sigmaF32) {
+  ensureRuntimePanicDecl(b, loc, module, "imageflow_runtime_panic_invalid_arg", 3);
+  Value c0F = createF32Constant(b, loc, 0.0f);
+  Value bad = b.create<arith::CmpFOp>(loc, arith::CmpFPredicate::ULE, sigmaF32, c0F);
+  Value kind = b.create<arith::ConstantIndexOp>(loc, 4);
+  Value valIdx = b.create<arith::ConstantIndexOp>(loc, 0);
+  Value ln = b.create<arith::ConstantIndexOp>(loc, getSourceLine(loc));
+  b.create<scf::IfOp>(loc, bad, [&](OpBuilder &thenB, Location thenLoc) {
+    thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_invalid_arg", TypeRange{},
+                               ValueRange{kind, valIdx, ln});
+    thenB.create<scf::YieldOp>(thenLoc);
+  });
+}
+
+void emitValidRotateAngleCheck(OpBuilder &b, Location loc, ModuleOp module,
+                               Value normAngleI32, Value rawAngleI32) {
+  ensureRuntimePanicDecl(b, loc, module, "imageflow_runtime_panic_invalid_arg", 3);
+  Value c0 = b.create<arith::ConstantIntOp>(loc, 0, 32);
+  Value c90 = b.create<arith::ConstantIntOp>(loc, 90, 32);
+  Value c180 = b.create<arith::ConstantIntOp>(loc, 180, 32);
+  Value c270 = b.create<arith::ConstantIntOp>(loc, 270, 32);
+  Value ne0 = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, normAngleI32, c0);
+  Value ne90 = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, normAngleI32, c90);
+  Value ne180 = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, normAngleI32, c180);
+  Value ne270 = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, normAngleI32, c270);
+  Value bad01 = b.create<arith::AndIOp>(loc, ne0, ne90);
+  Value bad23 = b.create<arith::AndIOp>(loc, ne180, ne270);
+  Value bad = b.create<arith::AndIOp>(loc, bad01, bad23);
+  Value angIdx = b.create<arith::IndexCastOp>(loc, b.getIndexType(), rawAngleI32);
+  Value kind = b.create<arith::ConstantIndexOp>(loc, 2);
+  Value ln = b.create<arith::ConstantIndexOp>(loc, getSourceLine(loc));
+  b.create<scf::IfOp>(loc, bad, [&](OpBuilder &thenB, Location thenLoc) {
+    thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_invalid_arg", TypeRange{},
+                               ValueRange{kind, angIdx, ln});
+    thenB.create<scf::YieldOp>(thenLoc);
+  });
+}
+
 void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
                         Value &height, Value &width) {
   Value dim0 = builder.create<arith::ConstantIndexOp>(loc, 0);
