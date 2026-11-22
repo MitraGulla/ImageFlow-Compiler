@@ -2,13 +2,14 @@
 
 // Helper function with early return checking filter intensity
 func compute_iterations(Int quality_level) -> Int {
+    Int iters = 2;
     if (quality_level >= 3) {
-        return 4;
+        iters = 4;
     } else if (quality_level == 2) {
-        return 3;
-    } else {
-        return 2;
+        iters = 3;
     }
+    return iters;
+    return 2;
 }
 
 func main() -> Void {

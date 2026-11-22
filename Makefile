@@ -38,8 +38,8 @@ LLVM_CONFIG ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/llvm-config) $(shell whi
 MLIR_TBLGEN ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/mlir-tblgen) $(shell which mlir-tblgen 2>/dev/null))
 
 ifeq ($(origin CXX),default)
-# Prefer clang++ matching the LLVM build directory first, then local or system clang++
-CXX = $(firstword $(wildcard $(LLVM_BUILD)/bin/clang++ $(HOME)/clang/bin/clang++) clang++)
+# Prefer clang++ matching the LLVM build directory first, then system clang++
+CXX = $(firstword $(wildcard $(LLVM_BUILD)/bin/clang++) clang++)
 endif
 
 MLIR_CXXFLAGS = -std=c++17 -fno-rtti -fno-exceptions -Wno-deprecated-declarations \
@@ -131,7 +131,7 @@ help:
 	@echo ""
 	@echo "Specifying LLVM/MLIR path:"
 	@echo "  By default, the Makefile searches in standard locations (~/llvm-project*/build, etc.)."
-	@echo "  You or the TA can specify the path up to llvm-project:"
+	@echo "  To specify the path to llvm-project:"
 	@echo "    make LLVM_PROJECT=/path/to/llvm-project"
 	@echo "  or export it in your environment:"
 	@echo "    export LLVM_PROJECT=/path/to/llvm-project"
@@ -529,6 +529,8 @@ test_imageflow: $(BUILD_DIR)/image_driver $(BUILD_DIR)/runtime.o
 clean:
 	rm -rf $(BUILD_DIR)/*
 	rm -f image_driver
+	rm -f $(PARSER_OUTPUT_DIR)/*.txt
+	rm -f $(SEMA_OUTPUT_DIR)/*.txt
 	rm -f $(MLIR_OUTPUT_DIR)/*.mlir
 	rm -f $(PASSES_OUTPUT_DIR)/*.mlir
 	rm -f $(LOWERING_OUTPUT_DIR)/*.mlir

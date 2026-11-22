@@ -1,4 +1,4 @@
-// Test 5: Lowering - Dynamic heap arrays, element indexing, mutation, and passing
+// Test 5: Lowering - Arrays, element indexing, mutation, and passing
 func create_coordinates() -> Array<Int> {
     Array<Int> coords = [15, 25, 100, 150];
     return coords;

@@ -47,42 +47,38 @@ public:
   static void clear() { events.clear(); }
 
   static void printReport(llvm::raw_ostream &os, llvm::StringRef inputFilename = "") {
-    os << "================================================================================\n";
-    os << "                     ImageFlow Domain Optimization Report\n";
-    os << "================================================================================\n";
     if (!inputFilename.empty()) {
-      os << "Input Source: " << inputFilename << "\n\n";
+      os << "Optimization Log: " << inputFilename << "\n\n";
+    } else {
+      os << "Optimization Log\n\n";
     }
 
     if (events.empty()) {
-      os << "No domain-specific optimizations were triggered for this pipeline.\n";
-    } else {
-      std::vector<std::string> passOrder;
-      std::map<std::string, std::vector<const OptEvent *>> grouped;
-      for (const auto &ev : events) {
-        if (grouped.find(ev.passName) == grouped.end()) {
-          passOrder.push_back(ev.passName);
-        }
-        grouped[ev.passName].push_back(&ev);
-      }
-
-      for (const auto &pass : passOrder) {
-        os << "[" << pass << "]\n";
-        for (const auto *ev : grouped[pass]) {
-          os << "  * [" << ev->patternName << "]";
-          if (ev->line > 0)
-            os << " Line " << ev->line;
-          os << ":\n";
-          os << "    " << ev->description << "\n";
-        }
-        os << "\n";
-      }
+      os << "No optimizations applied.\n";
+      return;
     }
 
-    os << "================================================================================\n";
-    os << "Optimization Summary:\n";
-    os << "  - Total Transformations Applied: " << events.size() << "\n";
-    os << "================================================================================\n";
+    std::vector<std::string> passOrder;
+    std::map<std::string, std::vector<const OptEvent *>> grouped;
+    for (const auto &ev : events) {
+      if (grouped.find(ev.passName) == grouped.end()) {
+        passOrder.push_back(ev.passName);
+      }
+      grouped[ev.passName].push_back(&ev);
+    }
+
+    for (const auto &pass : passOrder) {
+      os << pass << ":\n";
+      for (const auto *ev : grouped[pass]) {
+        os << "  - ";
+        if (ev->line > 0)
+          os << "line " << ev->line << ": ";
+        os << ev->patternName << " (" << ev->description << ")\n";
+      }
+      os << "\n";
+    }
+
+    os << "Total optimizations: " << events.size() << "\n";
   }
 
 private:
