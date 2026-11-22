@@ -11,17 +11,50 @@ This repository contains the compiler implementation:
 
 ## Prerequisites
 
-- `clang` / `gcc`
+- `clang` / `clang++` (recommended) or `gcc` / `g++` (C11 and C++17)
 - `make`
 - `bison`
 - `flex`
-- `libstb-dev`
+- `libstb-dev` (stb image processing headers for runtime)
+- `LLVM / MLIR` (Version 24 / >= 20 required; uses modern MLIR C++ APIs)
 
-On Ubuntu/Debian:
+On Ubuntu/Debian, install `libstb-dev`:
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential clang bison flex libstb-dev
+sudo apt-get install -y libstb-dev
 ```
+
+### Building LLVM & MLIR
+
+To build the exact MLIR components, tools, and static libraries required by ImageFlow (using standard `make`):
+
+From inside your `llvm-project` directory:
+
+```bash
+# 1. Create and navigate into the build folder
+mkdir -p build && cd build
+
+# 2. Configure LLVM with MLIR and Clang enabled using Unix Makefiles
+cmake -G "Unix Makefiles" ../llvm \
+  -DLLVM_ENABLE_PROJECTS="mlir;clang" \
+  -DLLVM_TARGETS_TO_BUILD="host" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLLVM_ENABLE_ASSERTIONS=ON \
+  -DLLVM_INCLUDE_TESTS=OFF \
+  -DLLVM_ENABLE_EXAMPLES=OFF
+
+# 3. Build MLIR and LLVM tools and libraries
+make -j$(nproc) mlir-tblgen llvm-config mlir-opt clang
+
+# Or to build all configured targets:
+make -j$(nproc)
+```
+
+This compiles and generates all the artifacts required by ImageFlow:
+- `bin/mlir-tblgen` & `bin/llvm-config`
+- `bin/clang++`
+- `lib/libMLIR*.a` & `lib/libLLVM*.a`
+- Generated MLIR header files under `build/tools/mlir/include/` and `build/include/`
 
 ---
 
