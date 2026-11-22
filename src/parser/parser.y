@@ -237,6 +237,15 @@ for_stmt : FOR LPAREN for_init SEMICOLON expr SEMICOLON for_update RPAREN block_
 
 for_init : for_var_decl { $$ = $1; }
          | lvalue ASSIGN expr { $$ = ast_create_assign($1, $3, make_loc(@$)); }
+         | lvalue ADD_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_ADD, $1, $3, make_loc(@$)); }
+         | lvalue SUB_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_SUB, $1, $3, make_loc(@$)); }
+         | lvalue MUL_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_MUL, $1, $3, make_loc(@$)); }
+         | lvalue DIV_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_DIV, $1, $3, make_loc(@$)); }
+         | lvalue MOD_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_MOD, $1, $3, make_loc(@$)); }
+         | lvalue AND_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_AND, $1, $3, make_loc(@$)); }
+         | lvalue OR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_OR, $1, $3, make_loc(@$)); }
+         | lvalue XOR_ASSIGN expr { $$ = ast_create_assign_op(ASSIGN_XOR, $1, $3, make_loc(@$)); }
+         | expr { $$ = ast_create_expr_stmt($1, make_loc(@$)); }
          | %empty { $$ = NULL; }
          ;
 

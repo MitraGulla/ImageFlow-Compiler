@@ -16,6 +16,83 @@ static void check_statement(AstNode *stmt, SemaContext *ctx);
 static void check_var_decl_init(AstNode *var_decl, SemaContext *ctx);
 static AstNode *check_expression(AstNode *expr, SemaContext *ctx);
 
+// Definite-assignment snapshot helpers across control-flow branches
+typedef struct {
+    Symbol *sym;
+    bool is_initialized;
+} InitEntry;
+
+typedef struct {
+    InitEntry *entries;
+    size_t count;
+} InitSnapshot;
+
+static InitSnapshot snapshot_init_state(SymbolTable *st) {
+    InitSnapshot snap = {NULL, 0};
+    if (!st) return snap;
+    size_t total = 0;
+    for (Scope *sc = st->current_scope; sc != NULL; sc = sc->parent) {
+        for (Symbol *s = sc->symbols; s != NULL; s = s->next) total++;
+    }
+    if (total == 0) return snap;
+    snap.entries = (InitEntry *)malloc(total * sizeof(InitEntry));
+    size_t idx = 0;
+    for (Scope *sc = st->current_scope; sc != NULL; sc = sc->parent) {
+        for (Symbol *s = sc->symbols; s != NULL; s = s->next) {
+            snap.entries[idx].sym = s;
+            snap.entries[idx].is_initialized = s->is_initialized;
+            idx++;
+        }
+    }
+    snap.count = idx;
+    return snap;
+}
+
+static void restore_init_state(const InitSnapshot *snap) {
+    if (!snap || !snap->entries) return;
+    for (size_t i = 0; i < snap->count; ++i) {
+        snap->entries[i].sym->is_initialized = snap->entries[i].is_initialized;
+    }
+}
+
+static void free_init_snapshot(InitSnapshot *snap) {
+    if (snap && snap->entries) {
+        free(snap->entries);
+        snap->entries = NULL;
+        snap->count = 0;
+    }
+}
+
+// Recursively propagate static array sizes from nested AST_ARRAY literals into AstType
+static void set_array_type_sizes(AstNode *type_node, AstNode *init_expr) {
+    AstNode *t = type_node;
+    AstNode *e = init_expr;
+    while (t && is_array(t) && e && e->kind == AST_ARRAY) {
+        t->as.type.array_size = e->as.array.size;
+        t = t->as.type.element_type;
+        if (e->as.array.elements && e->as.array.elements->node) {
+            e = e->as.array.elements->node;
+        } else {
+            break;
+        }
+    }
+}
+
+// Check static array dimensions compatibility on assignment (when both sizes are statically known)
+static bool array_sizes_compatible(const AstNode *target_type, const AstNode *val_type) {
+    const AstNode *t1 = target_type;
+    const AstNode *t2 = val_type;
+    while (t1 && t2 && is_array(t1) && is_array(t2)) {
+        if (t1->as.type.array_size > 0 && t2->as.type.array_size > 0 &&
+            t1->as.type.array_size != t2->as.type.array_size) {
+            return false;
+        }
+        t1 = t1->as.type.element_type;
+        t2 = t2->as.type.element_type;
+    }
+    return true;
+}
+
 // Main entry point
 int sema_check_program(AstNode *root) {
     if (!root || root->kind != AST_PROGRAM) {
@@ -141,7 +218,7 @@ static void check_global_initializers(AstNode *program, SemaContext *ctx) {
                 sema_error(decl->loc, "global array variable must be initialized with a fixed-size array literal");
             }
             if (is_array(decl->as.var_decl.type) && decl->as.var_decl.init_expr && decl->as.var_decl.init_expr->kind == AST_ARRAY) {
-                decl->as.var_decl.type->as.type.array_size = decl->as.var_decl.init_expr->as.array.size;
+                set_array_type_sizes(decl->as.var_decl.type, decl->as.var_decl.init_expr);
             }
             check_var_decl_init(decl, ctx);
         }
@@ -248,7 +325,7 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                 sema_error(stmt->loc, "array declaration must be initialized with a fixed-size array literal");
             } else {
                 if (is_array(declared_type) && stmt->as.var_decl.init_expr && stmt->as.var_decl.init_expr->kind == AST_ARRAY) {
-                    declared_type->as.type.array_size = stmt->as.var_decl.init_expr->as.array.size;
+                    set_array_type_sizes(declared_type, stmt->as.var_decl.init_expr);
                 }
                 // If initialized, check that initializer matches declared type
                 check_var_decl_init(stmt, ctx);
@@ -324,6 +401,9 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                     if (!can_implicitly_convert(val_type, target_type)) {
                         sema_error_type(stmt->loc, "cannot assign value to target",
                                         get_type_name(target_type), get_type_name(val_type));
+                    } else if (is_array(target_type) && is_array(val_type) &&
+                               !array_sizes_compatible(target_type, val_type)) {
+                        sema_error(stmt->loc, "array assignment size mismatch");
                     } else if (!types_match(val_type, target_type)) {
                         stmt->as.assign.value = ast_create_cast(clone_type_node(target_type), val, val->loc);
                     }
@@ -426,16 +506,35 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                     stmt->as.if_stmt.cond = ast_create_cast(get_type_bool(), stmt->as.if_stmt.cond, stmt->as.if_stmt.cond->loc);
                 }
             }
+            InitSnapshot before_if = snapshot_init_state(ctx->st);
             if (stmt->as.if_stmt.then_block) {
                 check_block(stmt->as.if_stmt.then_block, ctx);
             }
-            if (stmt->as.if_stmt.else_block) {
+            bool *then_init = NULL;
+            if (before_if.count > 0) {
+                then_init = (bool *)malloc(before_if.count * sizeof(bool));
+                for (size_t i = 0; i < before_if.count; ++i) {
+                    then_init[i] = before_if.entries[i].sym->is_initialized;
+                }
+            }
+            restore_init_state(&before_if);
+
+            bool has_else = (stmt->as.if_stmt.else_block != NULL);
+            if (has_else) {
                 if (stmt->as.if_stmt.else_block->kind == AST_BLOCK) {
                     check_block(stmt->as.if_stmt.else_block, ctx);
                 } else if (stmt->as.if_stmt.else_block->kind == AST_IF) {
                     check_statement(stmt->as.if_stmt.else_block, ctx);
                 }
             }
+            for (size_t i = 0; i < before_if.count; ++i) {
+                bool else_inited = before_if.entries[i].sym->is_initialized;
+                bool was_inited = before_if.entries[i].is_initialized;
+                before_if.entries[i].sym->is_initialized =
+                    was_inited || (has_else && then_init[i] && else_inited);
+            }
+            if (then_init) free(then_init);
+            free_init_snapshot(&before_if);
             break;
         }
 
@@ -450,11 +549,14 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                 }
             }
 
+            InitSnapshot before_while = snapshot_init_state(ctx->st);
             ctx->loop_depth++;
             if (stmt->as.while_stmt.body) {
                 check_block(stmt->as.while_stmt.body, ctx);
             }
             ctx->loop_depth--;
+            restore_init_state(&before_while);
+            free_init_snapshot(&before_while);
             break;
         }
 
@@ -478,8 +580,14 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                 }
             }
 
+            InitSnapshot before_for = snapshot_init_state(ctx->st);
             if (stmt->as.for_stmt.update) {
-                check_statement(stmt->as.for_stmt.update, ctx);
+                if (stmt->as.for_stmt.update->kind == AST_ASSIGN ||
+                    stmt->as.for_stmt.update->kind == AST_EXPR_STMT) {
+                    check_statement(stmt->as.for_stmt.update, ctx);
+                } else {
+                    check_expression(stmt->as.for_stmt.update, ctx);
+                }
             }
 
             ctx->loop_depth++;
@@ -487,6 +595,8 @@ static void check_statement(AstNode *stmt, SemaContext *ctx) {
                 check_block(stmt->as.for_stmt.body, ctx);
             }
             ctx->loop_depth--;
+            restore_init_state(&before_for);
+            free_init_snapshot(&before_for);
 
             scope_exit(ctx->st);
             break;
@@ -644,7 +754,9 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                 curr = curr->next;
             }
 
-            return create_array_type(first_type);
+            AstNode *arr_res = create_array_type(first_type);
+            arr_res->as.type.array_size = expr->as.array.size;
+            return arr_res;
         }
 
         // Kernel constructor: Kernel([[...]])
@@ -1020,6 +1132,11 @@ static AstNode *check_expression(AstNode *expr, SemaContext *ctx) {
                     sema_error(idx_node->loc, "indexing requires an Array, Image, or Pixel");
                     return get_type_error();
                 }
+            }
+
+            if (is_array(curr_type)) {
+                sema_error(expr->loc, "partial indexing of multidimensional array is not supported; supply all array dimensions");
+                return get_type_error();
             }
 
             return curr_type;
