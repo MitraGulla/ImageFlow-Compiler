@@ -42,6 +42,30 @@ static bool get_constant_int_val(AstNode *node, int64_t *out_val) {
     return false;
 }
 
+// Helper to extract compile-time numeric constant as double (unwrapping casts & unary negation)
+static bool get_constant_float_val(AstNode *node, double *out_val) {
+    if (!node) return false;
+    if (node->kind == AST_CAST) {
+        return get_constant_float_val(node->as.cast.operand, out_val);
+    }
+    if (node->kind == AST_LITERAL_FLOAT) {
+        *out_val = node->as.literal_float.value;
+        return true;
+    }
+    if (node->kind == AST_LITERAL_INT) {
+        *out_val = (double)node->as.literal_int.value;
+        return true;
+    }
+    if (node->kind == AST_UNARY_EXPR && node->as.unary_expr.op == UNOP_NEG) {
+        double inner = 0.0;
+        if (get_constant_float_val(node->as.unary_expr.operand, &inner)) {
+            *out_val = -inner;
+            return true;
+        }
+    }
+    return false;
+}
+
 
 // Check Built-in Operation Calls
 AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, SemaContext *ctx) {
@@ -311,24 +335,7 @@ AstNode *check_builtin_call(AstNode *call_node, ExprCheckerFunc check_expr, Sema
         }
         if (sigma_arg) {
             double val = 1.0;
-            bool check_val = false;
-            if (sigma_arg->kind == AST_LITERAL_FLOAT) {
-                val = sigma_arg->as.literal_float.value;
-                check_val = true;
-            } else if (sigma_arg->kind == AST_LITERAL_INT) {
-                val = (double)sigma_arg->as.literal_int.value;
-                check_val = true;
-            } else if (sigma_arg->kind == AST_CAST) {
-                AstNode *inner = sigma_arg->as.cast.operand;
-                if (inner && inner->kind == AST_LITERAL_INT) {
-                    val = (double)inner->as.literal_int.value;
-                    check_val = true;
-                } else if (inner && inner->kind == AST_LITERAL_FLOAT) {
-                    val = inner->as.literal_float.value;
-                    check_val = true;
-                }
-            }
-            if (check_val && val <= 0.0) {
+            if (get_constant_float_val(sigma_arg, &val) && val <= 0.0) {
                 sema_error(call_node->loc, "sigma must be strictly greater than zero");
             }
         }
