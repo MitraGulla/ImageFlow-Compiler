@@ -104,7 +104,10 @@ public:
 
   void collectAssignedVariables(AstNode *node, std::vector<llvm::DenseSet<llvm::StringRef>> &localScopeStack,
                                 llvm::DenseSet<llvm::StringRef> &assignedOuterVars);
+  void collectPixelWrittenImages(AstNode *node, std::vector<llvm::DenseSet<llvm::StringRef>> &localScopeStack,
+                                 llvm::DenseSet<llvm::StringRef> &writtenImages);
   SsaVariableList collectModifiedSsaVars(const llvm::SmallVectorImpl<AstNode *> &nodes);
+  mlir::Value generateEmptyString(mlir::Location loc);
   
   mlir::LogicalResult generateConditionalStatement(AstNode *stmt, mlir::Value active);
   mlir::LogicalResult generateReturningIf(AstNode *ifNode, AstNodeList *remainingStmts,
@@ -173,6 +176,8 @@ protected:
   llvm::SmallVector<LoopState, 4> loopStack;
   mlir::Value funcReturnSlot = nullptr;
   mlir::Value funcReturnFlag = nullptr;
+  bool mayHaveReturned = false;
+  llvm::DenseSet<mlir::Value> uniquelyOwnedImages;
   
   llvm::SmallVector<GlobalVarInfo, 4> globalVariables;
 
