@@ -39,6 +39,9 @@ struct RectangularSliceOpLowering : public OpConversionPattern<OpT> {
     Value cropWidth = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), adaptor.getWidth());
     Value cropHeight = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), adaptor.getHeight());
 
+    ModuleOp module = op->template getParentOfType<ModuleOp>();
+    emitPositiveDimCheck(rewriter, loc, module, cropWidth, cropHeight);
+
     Value outputMemRef = allocateImageBuffer(rewriter, loc, cropHeight, cropWidth);
 
     createImage2DLoop(rewriter, loc, cropHeight, cropWidth,
@@ -112,6 +115,9 @@ struct RotateOpLowering : public OpConversionPattern<RotateOp> {
     Value remAdd = rewriter.create<arith::AddIOp>(loc, rem, c360);
     Value normAngle = rewriter.create<arith::RemSIOp>(loc, remAdd, c360);
 
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    emitValidRotateAngleCheck(rewriter, loc, module, normAngle, angleVal);
+
     Value c90 = rewriter.create<arith::ConstantIntOp>(loc, 90, 32);
     Value c180 = rewriter.create<arith::ConstantIntOp>(loc, 180, 32);
     Value c270 = rewriter.create<arith::ConstantIntOp>(loc, 270, 32);
@@ -183,6 +189,9 @@ struct ResizeOpLowering : public OpConversionPattern<ResizeOp> {
 
     Value newWidth = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), adaptor.getWidth());
     Value newHeight = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), adaptor.getHeight());
+
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    emitPositiveDimCheck(rewriter, loc, module, newWidth, newHeight);
 
     Value outputMemRef = allocateImageBuffer(rewriter, loc, newHeight, newWidth);
 

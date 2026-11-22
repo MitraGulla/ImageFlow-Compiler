@@ -34,6 +34,7 @@ void imageflow_runtime_panic_bounds(int64_t idx, int64_t bound, int64_t line);
 void imageflow_runtime_panic_overflow(int64_t line);
 void imageflow_runtime_panic_div_by_zero(int64_t line);
 void imageflow_runtime_panic_dims(int64_t h1, int64_t w1, int64_t h2, int64_t w2, int64_t line);
+void imageflow_runtime_panic_invalid_arg(int64_t kind, int64_t val, int64_t line);
 void imageflow_runtime_enter_frame(int64_t line);
 void imageflow_runtime_exit_frame(void);
 
@@ -50,6 +51,7 @@ void _mlir_ciface_imageflow_runtime_panic_bounds(int64_t idx, int64_t bound, int
 void _mlir_ciface_imageflow_runtime_panic_overflow(int64_t line);
 void _mlir_ciface_imageflow_runtime_panic_div_by_zero(int64_t line);
 void _mlir_ciface_imageflow_runtime_panic_dims(int64_t h1, int64_t w1, int64_t h2, int64_t w2, int64_t line);
+void _mlir_ciface_imageflow_runtime_panic_invalid_arg(int64_t kind, int64_t val, int64_t line);
 void _mlir_ciface_imageflow_runtime_enter_frame(int64_t line);
 void _mlir_ciface_imageflow_runtime_exit_frame(void);
 void _mlir_ciface_imageflow_runtime_check_bounds(int64_t idx, int64_t bound, int64_t line);

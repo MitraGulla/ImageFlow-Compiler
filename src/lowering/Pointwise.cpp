@@ -135,26 +135,8 @@ struct BinaryPointwiseOpLowering : public OpConversionPattern<OpType> {
       if (isa<MemRefType>(lhsVal.getType()) && isa<MemRefType>(rhsVal.getType())) {
         Value h2, w2;
         getImageDimensions(rewriter, loc, rhsVal, h2, w2);
-        Value diffH = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, height, h2);
-        Value diffW = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, width, w2);
-        Value mismatch = rewriter.create<arith::OrIOp>(loc, diffH, diffW);
-
         ModuleOp module = op->template getParentOfType<ModuleOp>();
-        if (!module.template lookupSymbol<func::FuncOp>("imageflow_runtime_panic_bounds")) {
-          OpBuilder::InsertionGuard guard(rewriter);
-          rewriter.setInsertionPointToStart(module.getBody());
-          auto idxTy = rewriter.getIndexType();
-          auto fnType = rewriter.getFunctionType({idxTy, idxTy, idxTy}, {});
-          auto checkFn = rewriter.create<func::FuncOp>(loc, "imageflow_runtime_panic_bounds", fnType);
-          checkFn.setPrivate();
-        }
-
-        Value ln = rewriter.create<arith::ConstantIndexOp>(loc, 0);
-        rewriter.create<scf::IfOp>(loc, mismatch, [&](OpBuilder &thenB, Location thenLoc) {
-          thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_bounds", TypeRange{},
-                                     ValueRange{height, h2, ln});
-          thenB.create<scf::YieldOp>(thenLoc);
-        });
+        emitDimMismatchCheck(rewriter, loc, module, height, width, h2, w2);
       }
 
       Value outputMemRef = allocateImageBuffer(rewriter, loc, height, width);

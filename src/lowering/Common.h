@@ -45,6 +45,18 @@ Value getOrEmitF32(OpBuilder &builder, Location loc, Value val);
 Value getOrEmitI32(OpBuilder &builder, Location loc, Value val);
 Value ensureIndex(OpBuilder &builder, Location loc, Value val);
 
+int64_t getSourceLine(Location loc);
+void emitDimMismatchCheck(OpBuilder &builder, Location loc, ModuleOp module,
+                          Value h1, Value w1, Value h2, Value w2);
+void emitPositiveDimCheck(OpBuilder &builder, Location loc, ModuleOp module,
+                          Value widthIdx, Value heightIdx);
+void emitValidKernelSizeCheck(OpBuilder &builder, Location loc, ModuleOp module,
+                              Value kI32);
+void emitPositiveSigmaCheck(OpBuilder &builder, Location loc, ModuleOp module,
+                            Value sigmaF32);
+void emitValidRotateAngleCheck(OpBuilder &builder, Location loc, ModuleOp module,
+                               Value normAngleI32, Value rawAngleI32);
+
 void getImageDimensions(OpBuilder &builder, Location loc, Value imageMemRef,
                         Value &height, Value &width);
 Value allocateImageBuffer(OpBuilder &builder, Location loc, Value height, Value width);

@@ -468,6 +468,9 @@ struct BlurOpLowering : public OpConversionPattern<BlurOp> {
     Value kValI32 = adaptor.getKernelSize();
     StringRef boundary = op.getBoundary();
 
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    emitValidKernelSizeCheck(rewriter, loc, module, kValI32);
+
     createImage2DLoop(rewriter, loc, height, width, [&](OpBuilder &b, Location loopLoc, Value y, Value x) {
       RGBPixel p = evalBlur(b, loopLoc, inputMemRef, y, x, height, width, kValI32, boundary);
       storeRGBPixel(b, loopLoc, outputMemRef, y, x, p);
@@ -634,6 +637,9 @@ struct MedianFilterOpLowering : public OpConversionPattern<MedianFilterOp> {
     Value kValI32 = adaptor.getKernelSize();
     StringRef boundary = op.getBoundary();
 
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    emitValidKernelSizeCheck(rewriter, loc, module, kValI32);
+
     Value kValIndex = rewriter.create<arith::IndexCastOp>(loc, rewriter.getIndexType(), kValI32);
     Value totalTaps = rewriter.create<arith::MulIOp>(loc, kValIndex, kValIndex);
     MemRefType tapBufType = MemRefType::get({ShapedType::kDynamic}, rewriter.getF32Type());
@@ -674,6 +680,10 @@ struct GaussianBlurOpLowering : public OpConversionPattern<GaussianBlurOp> {
     Value kValI32 = adaptor.getKernelSize();
     Value sigmaF32 = adaptor.getSigma();
     StringRef boundary = op.getBoundary();
+
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    emitValidKernelSizeCheck(rewriter, loc, module, kValI32);
+    emitPositiveSigmaCheck(rewriter, loc, module, getOrEmitF32(rewriter, loc, sigmaF32));
 
     Value kernelMemRef = createGaussianKernelMemRef(rewriter, loc, kValI32, sigmaF32);
 

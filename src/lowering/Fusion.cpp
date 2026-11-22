@@ -29,31 +29,25 @@ struct FuseOpLowering : public OpConversionPattern<FuseOp> {
     getImageDimensions(rewriter, loc, firstImage, height, width);
 
     // check dimension equality across all input images in fusion
+    ModuleOp module = fuseOp->getParentOfType<ModuleOp>();
     if (adaptor.getInputs().size() > 1) {
-      ModuleOp module = fuseOp->getParentOfType<ModuleOp>();
-      if (!module.lookupSymbol<func::FuncOp>("imageflow_runtime_panic_bounds")) {
-        OpBuilder::InsertionGuard g(rewriter);
-        rewriter.setInsertionPointToStart(module.getBody());
-        auto idxTy = rewriter.getIndexType();
-        auto fnType = rewriter.getFunctionType({idxTy, idxTy, idxTy}, {});
-        auto checkFn = rewriter.create<func::FuncOp>(loc, "imageflow_runtime_panic_bounds", fnType);
-        checkFn.setPrivate();
-      }
-      Value ln = rewriter.create<arith::ConstantIndexOp>(loc, 0);
-
       for (size_t i = 1; i < adaptor.getInputs().size(); ++i) {
         Value nextImg = adaptor.getInputs()[i];
         Value nextH, nextW;
         getImageDimensions(rewriter, loc, nextImg, nextH, nextW);
-        Value diffH = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, height, nextH);
-        Value diffW = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, width, nextW);
-        Value mismatch = rewriter.create<arith::OrIOp>(loc, diffH, diffW);
+        emitDimMismatchCheck(rewriter, loc, module, height, width, nextH, nextW);
+      }
+    }
 
-        rewriter.create<scf::IfOp>(loc, mismatch, [&](OpBuilder &thenB, Location thenLoc) {
-          thenB.create<func::CallOp>(thenLoc, "imageflow_runtime_panic_bounds", TypeRange{},
-                                     ValueRange{height, nextH, ln});
-          thenB.create<scf::YieldOp>(thenLoc);
-        });
+    // runtime validation for any stencil parameters inside fuse body
+    for (Operation &inOp : fuseOp.getBody().front().without_terminator()) {
+      if (auto blurOp = dyn_cast<BlurOp>(&inOp)) {
+        emitValidKernelSizeCheck(rewriter, inOp.getLoc(), module, blurOp.getKernelSize());
+      } else if (auto medOp = dyn_cast<MedianFilterOp>(&inOp)) {
+        emitValidKernelSizeCheck(rewriter, inOp.getLoc(), module, medOp.getKernelSize());
+      } else if (auto gblurOp = dyn_cast<GaussianBlurOp>(&inOp)) {
+        emitValidKernelSizeCheck(rewriter, inOp.getLoc(), module, gblurOp.getKernelSize());
+        emitPositiveSigmaCheck(rewriter, inOp.getLoc(), module, getOrEmitF32(rewriter, inOp.getLoc(), gblurOp.getSigma()));
       }
     }
 

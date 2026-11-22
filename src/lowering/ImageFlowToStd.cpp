@@ -92,6 +92,58 @@ struct MemRefAllocOpLowering : public OpConversionPattern<memref::AllocOp> {
   }
 };
 
+// converts memref copy on domain element types
+struct MemRefCopyOpLowering : public OpConversionPattern<memref::CopyOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(memref::CopyOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Value src = adaptor.getSource();
+    Value dst = adaptor.getTarget();
+    if (src.getType() == op.getSource().getType() && dst.getType() == op.getTarget().getType())
+      return failure();
+    rewriter.replaceOpWithNewOp<memref::CopyOp>(op, src, dst);
+    return success();
+  }
+};
+
+// converts memref cast on domain element types
+struct MemRefCastOpLowering : public OpConversionPattern<memref::CastOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(memref::CastOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    Type oldType = op.getType();
+    Type newType = getTypeConverter()->convertType(oldType);
+    if (!newType || (newType == oldType && adaptor.getSource().getType() == op.getSource().getType()))
+      return failure();
+    rewriter.replaceOpWithNewOp<memref::CastOp>(op, newType, adaptor.getSource());
+    return success();
+  }
+};
+
+// converts memref dim on domain element types
+struct MemRefDimOpLowering : public OpConversionPattern<memref::DimOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(memref::DimOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    if (adaptor.getSource().getType() == op.getSource().getType())
+      return failure();
+    rewriter.replaceOpWithNewOp<memref::DimOp>(op, adaptor.getSource(), adaptor.getIndex());
+    return success();
+  }
+};
+
+// converts memref dealloc on domain element types
+struct MemRefDeallocOpLowering : public OpConversionPattern<memref::DeallocOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult matchAndRewrite(memref::DeallocOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    if (adaptor.getMemref().getType() == op.getMemref().getType())
+      return failure();
+    rewriter.replaceOpWithNewOp<memref::DeallocOp>(op, adaptor.getMemref());
+    return success();
+  }
+};
+
 // converts arith select type
 struct ArithSelectOpLowering : public OpConversionPattern<arith::SelectOp> {
   using OpConversionPattern::OpConversionPattern;
@@ -233,6 +285,10 @@ struct LowerImageFlowToStdPass : public mlir::PassWrapper<LowerImageFlowToStdPas
                  MemRefStoreOpLowering,
                  MemRefAllocaOpLowering,
                  MemRefAllocOpLowering,
+                 MemRefCopyOpLowering,
+                 MemRefCastOpLowering,
+                 MemRefDimOpLowering,
+                 MemRefDeallocOpLowering,
                  ArithSelectOpLowering>(typeConverter, ctx);
 
     if (failed(applyPartialConversion(getOperation(), target, std::move(patterns)))) {
