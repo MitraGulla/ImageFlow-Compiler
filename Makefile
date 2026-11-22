@@ -38,8 +38,8 @@ LLVM_CONFIG ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/llvm-config) $(shell whi
 MLIR_TBLGEN ?= $(firstword $(wildcard $(LLVM_BUILD)/bin/mlir-tblgen) $(shell which mlir-tblgen 2>/dev/null))
 
 ifeq ($(origin CXX),default)
-# Prefer clang++ matching the LLVM build directory first, then system clang++
-CXX = $(firstword $(wildcard $(LLVM_BUILD)/bin/clang++) clang++)
+# Prefer clang++ matching the LLVM build directory first, then system clang++, then g++
+CXX = $(firstword $(wildcard $(LLVM_BUILD)/bin/clang++) $(shell which clang++ 2>/dev/null) $(shell which g++ 2>/dev/null) g++)
 endif
 
 MLIR_CXXFLAGS = -std=c++17 -fno-rtti -fno-exceptions -Wno-deprecated-declarations \
@@ -529,8 +529,6 @@ test_imageflow: $(BUILD_DIR)/image_driver $(BUILD_DIR)/runtime.o
 clean:
 	rm -rf $(BUILD_DIR)/*
 	rm -f image_driver
-	rm -f $(PARSER_OUTPUT_DIR)/*.txt
-	rm -f $(SEMA_OUTPUT_DIR)/*.txt
 	rm -f $(MLIR_OUTPUT_DIR)/*.mlir
 	rm -f $(PASSES_OUTPUT_DIR)/*.mlir
 	rm -f $(LOWERING_OUTPUT_DIR)/*.mlir
